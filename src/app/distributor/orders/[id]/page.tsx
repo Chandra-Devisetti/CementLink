@@ -20,7 +20,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     const order = await getOrder(db, user, id.data);
     const [drafts, providers] = await Promise.all([
       order.status === "UNDER_REVIEW" ? listPos(db, user, { status: "DRAFT", orderId: id.data, page: 1, limit: 50 }) : { rows: [] },
-      listLinkedProviders(db, user.id),
+      listLinkedProviders(db, user),
     ]);
     return (
       <RoleShell role="DISTRIBUTOR" title="Order" back={{ href: "/distributor/orders", label: "Orders" }} userName={user.name}>

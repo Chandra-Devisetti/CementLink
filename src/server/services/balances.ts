@@ -1,9 +1,11 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { AppError } from "../errors";
+import { assertRole } from "../auth/assert-role";
 import { wasActive } from "../db/fragments";
 import type { User } from "../db/schema";
 import { partyLabel } from "./party-label";
+import { partyRole, sideCols } from "./party-role";
 
 /** Balances (ADR-001 7): provider outstanding per distributor, and the distributor's mirror payable per provider. Integer paise only. */
 
@@ -35,11 +37,12 @@ const only = (col: SQL, alias: string, id?: string): SQL => (id ? sql` AND ${sql
 
 interface Raw { other_id: string; other_business: string | null; invoiced: number; paid: number }
 
-export async function getBalances(db: Db, actor: User & { role: string }, counterpartyId?: string): Promise<Balances> {
-  if (actor.role !== "PROVIDER" && actor.role !== "DISTRIBUTOR") throw new AppError("FORBIDDEN", "Not allowed", 403);
-  const isProvider = actor.role === "PROVIDER";
-  const own = sql.raw(isProvider ? "provider_id" : "distributor_id");
-  const other = sql.raw(isProvider ? "distributor_id" : "provider_id");
+export async function getBalances(db: Db, actor: User, counterpartyId?: string): Promise<Balances> {
+  const role = partyRole(actor.role);
+  const isProvider = role === "PROVIDER";
+  const cols = sideCols(role);
+  const own = sql.raw(cols.own);
+  const other = sql.raw(cols.other);
   const rows = await db.all<Raw>(sql`SELECT u.id AS other_id, u.business_name AS other_business, g.invoiced, g.paid
     FROM (SELECT pi.${other} AS oid, SUM(pi.amount_paise) AS invoiced,
         (SELECT COALESCE(SUM(pp.amount_paise), 0) FROM provider_payments pp WHERE pp.${own} = ${actor.id} AND pp.${other} = pi.${other}) AS paid
@@ -48,7 +51,7 @@ export async function getBalances(db: Db, actor: User & { role: string }, counte
   const [tot] = await db.all<{ invoiced: number | null; paid: number | null }>(sql`SELECT
     (SELECT SUM(CAST(pi.amount_paise AS INTEGER)) FROM provider_invoices pi WHERE pi.${own} = ${actor.id}${only(other, "pi", counterpartyId)}) AS invoiced,
     (SELECT SUM(CAST(pp.amount_paise AS INTEGER)) FROM provider_payments pp WHERE pp.${own} = ${actor.id}${only(other, "pp", counterpartyId)}) AS paid`);
-  const otherRole = isProvider ? "DISTRIBUTOR" : "PROVIDER";
+  const otherRole = cols.otherRole;
   const receivable = isProvider || counterpartyId ? undefined : await getReceivable(db, actor);
   const out = rows.map((r) => ({
     counterpartyId: r.other_id,
@@ -62,6 +65,7 @@ export async function getBalances(db: Db, actor: User & { role: string }, counte
 
 /** Distributor money to receive: customer invoices minus those marked PAID by the Razorpay webhook. Uncapped totals; per-customer rows capped at 200. */
 export async function getReceivable(db: Db, actor: User): Promise<Receivable> {
+  assertRole(actor, "DISTRIBUTOR");
   const rows = await db.all<{ cid: string; c_business: string | null; c_name: string; invoiced: number; paid: number }>(sql`SELECT u.id AS cid, u.business_name AS c_business, u.name AS c_name, g.invoiced, g.paid
     FROM (SELECT ci.customer_id AS cid, SUM(CAST(ci.amount_paise AS INTEGER)) AS invoiced, SUM(CASE WHEN ci.status = 'PAID' THEN CAST(ci.amount_paise AS INTEGER) ELSE 0 END) AS paid
       FROM customer_invoices ci WHERE ci.distributor_id = ${actor.id} GROUP BY ci.customer_id) g
@@ -78,6 +82,7 @@ export async function getReceivable(db: Db, actor: User): Promise<Receivable> {
 
 /** A provider's view of one linked distributor: balance row plus label. 404 unless a link is or was ACTIVE. */
 export async function getProviderDistributorHeader(db: Db, actor: User, distributorId: string): Promise<BalanceRow & { city: string | null }> {
+  assertRole(actor, "PROVIDER");
   const [u] = await db.all<{ id: string; business_name: string | null; city: string | null }>(sql`SELECT u.id, u.business_name, u.city FROM users u
     WHERE u.id = ${distributorId} AND u.role = 'DISTRIBUTOR' AND (
       EXISTS (SELECT 1 FROM links l WHERE l.upper_id = ${actor.id} AND l.lower_id = u.id AND l.kind = 'PROVIDER_DISTRIBUTOR' AND (l.status = 'ACTIVE' OR (l.status = 'REVOKED' AND ${wasActive("l")}))))`);

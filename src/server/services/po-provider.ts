@@ -2,6 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { Db } from "../db/client";
 import { AppError } from "../errors";
+import { assertRole } from "../auth/assert-role";
 import { activeUser } from "../db/fragments";
 import { assertSql, guardedBatch, isAssertFailure } from "../db/guard";
 import type { User } from "../db/schema";
@@ -40,6 +41,7 @@ const conflict = (what: string) => new AppError("CONFLICT", `Could not ${what} t
 
 /** PLACED -> ACCEPTED (C): one conditional UPDATE, so concurrent accepts have exactly one winner. */
 export async function acceptPo(db: Db, actor: User, poId: string, now = Date.now()): Promise<void> {
+  assertRole(actor, "PROVIDER");
   const res = await db.run(sql`UPDATE purchase_orders SET status = 'ACCEPTED', decided_at = ${now}, updated_at = ${now}, version = version + 1
     WHERE id = ${poId} AND provider_id = ${actor.id} AND status = 'PLACED' AND ${activeUser(actor.id)}`);
   if (res.rowsAffected > 0) return;
@@ -53,6 +55,7 @@ export async function acceptPo(db: Db, actor: User, poId: string, now = Date.now
  * Post-asserts: one new draft item per old item, quantities preserved.
  */
 export async function rejectPo(db: Db, actor: User, poId: string, input: RejectPoInput, now = Date.now()): Promise<{ drafts: number }> {
+  assertRole(actor, "PROVIDER");
   const po = await requireStatus(db, actor, poId, "PLACED", "rejected");
   const items = await db.all<ItemRow>(sql`SELECT id, order_id, distributor_id, qty_kg FROM po_items WHERE po_id = ${poId} ORDER BY created_at, id`);
   if (items.length === 0) throw conflict("reject");
@@ -90,6 +93,7 @@ export async function rejectPo(db: Db, actor: User, poId: string, input: RejectP
  * only when no live item remains in a DRAFT/PLACED/ACCEPTED PO. The date must be within [placed date, today] (IST).
  */
 export async function dispatchPo(db: Db, actor: User, poId: string, input: DispatchInput, now = Date.now()): Promise<{ id: string }> {
+  assertRole(actor, "PROVIDER");
   const po = await requireStatus(db, actor, poId, "ACCEPTED", "dispatched");
   const placedOn = istDate(po.placed_at);
   if (input.dispatchDate < placedOn) throw new AppError("INVALID_DATE", `Dispatch date cannot be before the PO placed date (${placedOn})`, 422, undefined, { dispatchDate: `Cannot be before ${placedOn}` });

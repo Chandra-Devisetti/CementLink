@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { AppError } from "../errors";
+import { assertRole } from "../auth/assert-role";
 import { activeLink, activeUser } from "../db/fragments";
 import { assertSql, guardedBatch, isAssertFailure } from "../db/guard";
 import type { User } from "../db/schema";
@@ -58,6 +59,7 @@ async function precheck(db: Db, actor: User, input: PlaceInput): Promise<{ order
  * and the total, then roll touched orders up to POS_PLACED when no draft item remains.
  */
 export async function placePos(db: Db, actor: User, input: PlaceInput, now = Date.now()): Promise<{ placed: number }> {
+  assertRole(actor, "DISTRIBUTOR");
   const { orderIds, itemCount } = await precheck(db, actor, input);
   const ids = input.pos.map((p) => p.id);
   const perPo = input.pos.map(

@@ -1,4 +1,4 @@
-export type NavRole = "CUSTOMER" | "DISTRIBUTOR" | "PROVIDER" | "ADMIN";
+export type NavRole = "CUSTOMER" | "DISTRIBUTOR" | "PROVIDER" | "ADMIN" | "TRANSPORTER";
 export interface NavItem {
   label: string;
   href: string;
@@ -27,6 +27,7 @@ export const ROLE_NAV: Record<NavRole, readonly NavItem[]> = {
     { label: "Invoices", href: "/provider/invoices" },
     { label: "Payments", href: "/provider/payments" },
   ],
+  TRANSPORTER: [{ label: "Requests", href: "/transporter/requests" }],
   ADMIN: [
     { label: "Approvals", href: "/admin/approvals" },
     { label: "Distributors", href: "/admin/distributors" },
@@ -56,6 +57,7 @@ export const BUILT_HREFS: ReadonlySet<string> = new Set([
   "/admin/distributors",
   "/admin/customers",
   "/admin/transport",
+  "/transporter/requests",
 ]);
 
 /** True when `pathname` is this tab's route or one of its sub-routes. */

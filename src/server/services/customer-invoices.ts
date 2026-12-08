@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { Db } from "../db/client";
 import { AppError } from "../errors";
+import { assertRole } from "../auth/assert-role";
 import { activeUser, istDate as istDateSql } from "../db/fragments";
 import { assertSql, guardedBatch, isAssertFailure } from "../db/guard";
 import type { PaymentStatus, User } from "../db/schema";
@@ -60,6 +61,7 @@ async function readOrder(db: Db, distributorId: string, orderId: string) {
 
 /** Create the invoice for the distributor's own DELIVERED order (C). Qty is copied from the order; amount is computed in SQL; order -> INVOICED in the same batch. */
 export async function createCustomerInvoice(db: Db, actor: User, orderId: string, input: CreateCustomerInvoiceInput, now = Date.now()): Promise<{ id: string; amountPaise: number }> {
+  assertRole(actor, "DISTRIBUTOR");
   const { invoiceNo, invoiceDate, ratePerTonnePaise: rate } = input;
   const o = await readOrder(db, actor.id, orderId);
   if (o.status === "INVOICED" || o.status === "PAID") throw alreadyInvoiced();
@@ -96,6 +98,7 @@ export async function createCustomerInvoice(db: Db, actor: User, orderId: string
 
 /** ISSUED -> PAYMENT_REQUESTED (C). The amount was frozen at creation. */
 export async function requestPayment(db: Db, actor: User, invoiceId: string, now = Date.now()): Promise<void> {
+  assertRole(actor, "DISTRIBUTOR");
   const res = await db.run(sql`UPDATE customer_invoices SET status = 'PAYMENT_REQUESTED', payment_requested_at = ${now}
     WHERE id = ${invoiceId} AND distributor_id = ${actor.id} AND status = 'ISSUED' AND ${activeUser(actor.id)}`);
   if (res.rowsAffected > 0) return;

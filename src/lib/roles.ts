@@ -7,6 +7,6 @@ export const DASHBOARD_PATH: Record<RoleName, string> = {
   DISTRIBUTOR: "/distributor",
   PROVIDER: "/provider",
   ADMIN: "/admin",
-  TRANSPORTER: "/transporter", // page lands in V22b; no TRANSPORTER user can exist before registration opens
+  TRANSPORTER: "/transporter/requests",
 };
 

@@ -1,0 +1,32 @@
+import type { TransportStatus } from "../db/schema";
+
+export type TransportAction = "edit" | "cancel" | "accept" | "reject";
+
+/** Every action is allowed from REQUESTED only; ACCEPTED, REJECTED and CANCELLED are final (ADR V22.2). */
+export function canAct(status: TransportStatus, action: TransportAction): boolean {
+  void action; // one rule today; the parameter keeps call sites explicit for later per-action rules
+  switch (status) {
+    case "REQUESTED":
+      return true;
+    case "ACCEPTED":
+    case "REJECTED":
+    case "CANCELLED":
+      return false;
+    default: {
+      const _never: never = status;
+      return _never;
+    }
+  }
+}
+
+/** PO statuses meaning the goods have left (dispatched, invoiced or paid). */
+export function isDispatchedPo(poStatus: string): boolean {
+  return poStatus === "DISPATCHED" || poStatus === "INVOICED" || poStatus === "PAID";
+}
+
+export type TransporterPoState = "Awaiting dispatch" | "Dispatched";
+
+/** What a transporter may learn about the PO: dispatched (incl. invoiced and paid) or not. */
+export function transporterPoState(poStatus: string): TransporterPoState {
+  return isDispatchedPo(poStatus) ? "Dispatched" : "Awaiting dispatch";
+}

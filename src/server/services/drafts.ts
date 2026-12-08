@@ -2,6 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { Db } from "../db/client";
 import { AppError } from "../errors";
+import { assertRole } from "../auth/assert-role";
 import { activeLink, activeUser } from "../db/fragments";
 import { assertSql, guardedBatch, isAssertFailure } from "../db/guard";
 import { poItems, purchaseOrders } from "../db/schema";
@@ -21,6 +22,7 @@ const COVERAGE = (orderId: string) =>
  * already-opened order is a no-op (`opened: false`).
  */
 export async function openOrder(db: Db, actor: User, orderId: string, now = Date.now()): Promise<{ opened: boolean }> {
+  assertRole(actor, "DISTRIBUTOR");
   const o = await readOrder(db, actor, orderId);
   if (o.status !== "REQUESTED") return skipOpen(o.status);
   const allocs = await db.all<{ provider_id: string; qty_kg: number }>(
@@ -71,6 +73,7 @@ async function readOrder(db: Db, actor: User, orderId: string): Promise<{ status
  * POs (versions bumped so open editors go stale) and now-empty drafts are deleted.
  */
 export async function rejectOrder(db: Db, actor: User, orderId: string, reason: string, now = Date.now()): Promise<void> {
+  assertRole(actor, "DISTRIBUTOR");
   await readOrder(db, actor, orderId);
   // Read this order's DRAFT POs first and scope every write to exactly those ids; the post-assert catches a draft created in between.
   const mine = await db.all<{ id: string }>(sql`SELECT DISTINCT p.id FROM po_items i JOIN purchase_orders p ON p.id = i.po_id
@@ -98,6 +101,7 @@ export async function rejectOrder(db: Db, actor: User, orderId: string, reason: 
 
 /** Edit a draft PO's provider and/or optional rate (C: one conditional UPDATE with the version check). */
 export async function editPo(db: Db, actor: User, poId: string, input: EditPoInput, now = Date.now()): Promise<{ version: number }> {
+  assertRole(actor, "DISTRIBUTOR");
   const sets: SQL[] = [
     sql`version = version + 1`,
     sql`updated_at = ${now}`,
@@ -139,6 +143,7 @@ const DRAFT_ITEM = (itemId: string, actorId: string, version: number) =>
 
 /** Change an item's quantity while its PO is a DRAFT. Coverage may break temporarily; place re-checks it. */
 export async function editItemQty(db: Db, actor: User, itemId: string, input: { version: number; qtyKg: number }, now = Date.now()): Promise<{ version: number }> {
+  assertRole(actor, "DISTRIBUTOR");
   try {
     await guardedBatch(db, [
       assertSql(DRAFT_ITEM(itemId, actor.id, input.version)),
@@ -167,6 +172,7 @@ export async function splitItem(
   input: { version: number; qtyKg: number; providerId: string | null },
   now = Date.now(),
 ): Promise<{ poId: string }> {
+  assertRole(actor, "DISTRIBUTOR");
   const it = await readItem(db, actor, itemId);
   if (it.status !== "DRAFT") throw NOT_DRAFT();
   if (it.version !== input.version) throw STALE();

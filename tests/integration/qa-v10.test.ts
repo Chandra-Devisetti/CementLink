@@ -132,7 +132,7 @@ describe("QA V10 upgrade path v1 -> v2 with data", () => {
     }
   });
 
-  it("seed is idempotent and gives 5 ACTIVE users, 3 ACTIVE links", async () => {
+  it("seed is idempotent and gives 6 ACTIVE users, 3 ACTIVE links", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "cl-qa-seed-"));
     try {
       const url = `file:${path.join(dir, "s.db")}`;
@@ -140,8 +140,8 @@ describe("QA V10 upgrade path v1 -> v2 with data", () => {
       await runSeed(url, undefined, "admin@example.com", "AdminPass123!", "DemoPass123!");
       await runSeed(url, undefined, "admin@example.com", "AdminPass123!", "DemoPass123!");
       const db = createDb(url);
-      expect(Number((await db.all<{ n: number }>(sql`SELECT count(*) n FROM users WHERE status='ACTIVE'`))[0].n)).toBe(5);
-      expect(Number((await db.all<{ n: number }>(sql`SELECT count(*) n FROM users`))[0].n)).toBe(5);
+      expect(Number((await db.all<{ n: number }>(sql`SELECT count(*) n FROM users WHERE status='ACTIVE'`))[0].n)).toBe(6);
+      expect(Number((await db.all<{ n: number }>(sql`SELECT count(*) n FROM users`))[0].n)).toBe(6);
       expect(Number((await db.all<{ n: number }>(sql`SELECT count(*) n FROM links WHERE status='ACTIVE'`))[0].n)).toBe(3);
     } finally {
       rmSync(dir, { recursive: true, force: true });

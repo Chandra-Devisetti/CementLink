@@ -14,7 +14,7 @@ export const registerSchema = z
     name: text(100),
     email: emailSchema,
     password: z.string().min(8, "Password must be at least 8 characters").max(200),
-    role: z.enum(["CUSTOMER", "DISTRIBUTOR", "PROVIDER"]),
+    role: z.enum(["CUSTOMER", "DISTRIBUTOR", "PROVIDER", "TRANSPORTER"]),
     phone: z.string().trim().regex(/^\+?\d{10,13}$/, "Enter a valid phone number"),
     businessName: z.string().trim().max(150).optional(),
     city: z.string().trim().max(80).optional(),

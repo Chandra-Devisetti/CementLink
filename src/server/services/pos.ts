@@ -129,7 +129,7 @@ function toItem(r: RawItem, actor: User): PoItemView {
     address: provider ? r.address : null,
     city: provider ? r.city : null,
     pincode: provider ? r.pincode : null,
-    neededBy: provider ? r.needed_by : null,
+    neededBy: provider || distributor ? r.needed_by : null,
   };
 }
 
@@ -181,7 +181,9 @@ export async function getPo(db: Db, actor: User, poId: string): Promise<PoView> 
 }
 
 /** Providers ACTIVE-linked to this distributor: the choices for a draft's provider. */
-export async function listLinkedProviders(db: Db, distributorId: string): Promise<Array<{ id: string; name: string }>> {
+export async function listLinkedProviders(db: Db, actor: User): Promise<Array<{ id: string; name: string }>> {
+  assertRole(actor, "DISTRIBUTOR");
+  const distributorId = actor.id;
   const rows = await db.all<{ id: string; business_name: string | null }>(sql`SELECT u.id, u.business_name FROM links l
     JOIN users u ON u.id = l.upper_id AND u.status = 'ACTIVE'
     WHERE l.lower_id = ${distributorId} AND l.kind = 'PROVIDER_DISTRIBUTOR' AND l.status = 'ACTIVE' ORDER BY u.business_name, u.id`);

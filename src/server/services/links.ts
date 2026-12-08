@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { Db } from "../db/client";
 import { AppError } from "../errors";
+import { assertRole } from "../auth/assert-role";
 import type { LinkKind, LinkStatus, User } from "../db/schema";
 import { activeLink, wasActive } from "../db/fragments";
 import { partyLabel } from "./party-label";
@@ -55,6 +56,7 @@ export async function listLinks(
   actor: User,
   opts: { kind?: LinkKind; page: number; limit: number },
 ): Promise<{ rows: LinkRow[]; total: number }> {
+  assertRole(actor, "CUSTOMER", "DISTRIBUTOR", "PROVIDER");
   const kind = opts.kind ? sql`AND l.kind = ${opts.kind}` : sql``;
   const rows = await db.all<RawLink>(
     sql`SELECT l.id, l.kind, l.status, l.upper_id, l.requested_by, l.revoked_by, l.created_at, l.updated_at,
@@ -134,6 +136,7 @@ export async function requestLink(db: Db, actor: User, targetId: string, now = D
 
 /** Upper tier approves or rejects a PENDING request addressed to it (C). */
 export async function decideLink(db: Db, actor: User, linkId: string, decision: "approve" | "reject", now = Date.now()): Promise<void> {
+  assertRole(actor, "DISTRIBUTOR", "PROVIDER");
   const status: LinkStatus = decision === "approve" ? "ACTIVE" : "REJECTED";
   const res = await db.run(sql`
     UPDATE links SET status = ${status}, decided_at = ${now}, updated_at = ${now}
@@ -145,6 +148,7 @@ export async function decideLink(db: Db, actor: User, linkId: string, decision: 
 
 /** Either side revokes an ACTIVE link (C). Existing documents stay; new orders and POs are blocked by activeLink. */
 export async function revokeLink(db: Db, actor: User, linkId: string, now = Date.now()): Promise<void> {
+  assertRole(actor, "CUSTOMER", "DISTRIBUTOR", "PROVIDER");
   const res = await db.run(sql`
     UPDATE links SET status = 'REVOKED', revoked_by = ${actor.id}, updated_at = ${now}
     WHERE id = ${linkId} AND (upper_id = ${actor.id} OR lower_id = ${actor.id}) AND status = 'ACTIVE'`);
@@ -157,6 +161,7 @@ export async function revokeLink(db: Db, actor: User, linkId: string, now = Date
  * upper tier never sees it and the 24h rejection cooldown does not apply: re-requesting works immediately.
  */
 export async function cancelLink(db: Db, actor: User, linkId: string, now = Date.now()): Promise<void> {
+  assertRole(actor, "CUSTOMER", "DISTRIBUTOR");
   const res = await db.run(sql`
     UPDATE links SET status = 'REVOKED', decided_at = ${now}, updated_at = ${now}
     WHERE id = ${linkId} AND requested_by = ${actor.id} AND lower_id = ${actor.id} AND status = 'PENDING'`);

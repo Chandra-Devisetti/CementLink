@@ -2,6 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { Db } from "../db/client";
 import { AppError } from "../errors";
+import { assertRole } from "../auth/assert-role";
 import { activeUser } from "../db/fragments";
 import { assertSql, guardedBatch, isAssertFailure } from "../db/guard";
 import { purchaseOrders } from "../db/schema";
@@ -49,6 +50,7 @@ async function precheck(db: Db, actor: User, input: CombineInput) {
  * post-asserts each touched order's coverage is unchanged, the emptied POs are gone and the target holds one item per order.
  */
 export async function combinePos(db: Db, actor: User, input: CombineInput, now = Date.now()): Promise<{ poId: string; version: number }> {
+  assertRole(actor, "DISTRIBUTOR");
   const { ids, rows, provider, rate, items } = await precheck(db, actor, input);
   const pos: CombinePo[] = rows.map((r) => ({
     id: r.id,
@@ -99,6 +101,7 @@ export async function combinePos(db: Db, actor: User, input: CombineInput, now =
 
 /** Move the chosen items of a DRAFT PO into a new DRAFT PO with the same provider and rate (G). At least one item stays. */
 export async function splitBack(db: Db, actor: User, poId: string, input: SplitBackInput, now = Date.now()): Promise<{ poId: string; version: number; sourcePoId: string; sourceVersion: number }> {
+  assertRole(actor, "DISTRIBUTOR");
   const read = async () => {
     const [po] = await readPos(db, actor, [poId]);
     if (!po) throw new AppError("NOT_FOUND", "Draft not found", 404);

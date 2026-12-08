@@ -3,7 +3,7 @@ import type { Db } from "../db/client";
 import { sessions, users, type Role, type UserStatus } from "../db/schema";
 import { AppError } from "../errors";
 
-const APPROVABLE_ROLES = ["DISTRIBUTOR", "PROVIDER"] as const;
+const APPROVABLE_ROLES = ["DISTRIBUTOR", "PROVIDER", "TRANSPORTER"] as const;
 
 export interface AdminUserRow {
   id: string;
@@ -32,7 +32,7 @@ export interface Paging {
   limit: number;
 }
 
-/** Distributors and providers with the given status, newest first, one page. Never returns password hashes or phone. */
+/** Distributors, providers and transporters with the given status, newest first, one page. Never returns password hashes or phone. */
 export async function listUsersByStatus(
   db: Db,
   status: UserStatus,
@@ -51,7 +51,7 @@ export async function listUsersByStatus(
 }
 
 /**
- * Approve or reject a distributor/provider. Applies to PENDING, and also lets admin
+ * Approve or reject a distributor/provider/transporter. Applies to PENDING, and also lets admin
  * re-approve a REJECTED account or revoke an ACTIVE one (API only).
  * Reject deletes the user's sessions so it applies immediately; approve leaves them
  * (a pending user's session simply starts resolving as ACTIVE). Atomic.
@@ -67,7 +67,7 @@ export async function decideUser(db: Db, id: string, decision: "approve" | "reje
     if (updated.length === 0) {
       const exists = await tx.select({ id: users.id }).from(users).where(eq(users.id, id)).limit(1);
       if (exists.length === 0) throw new AppError("NOT_FOUND", "User not found", 404);
-      throw new AppError("INVALID_TARGET", "Only distributor and provider accounts need approval", 409);
+      throw new AppError("INVALID_TARGET", "Only distributor, provider and transporter accounts need approval", 409);
     }
     if (decision === "reject") await tx.delete(sessions).where(eq(sessions.userId, id));
     return updated[0];

@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AlertBox, Button, Card, Field } from "./ui";
 
-type Role = "CUSTOMER" | "DISTRIBUTOR" | "PROVIDER";
-const ROLE_LABEL: Record<Role, string> = { CUSTOMER: "Customer", DISTRIBUTOR: "Distributor", PROVIDER: "Provider" };
+type Role = "CUSTOMER" | "DISTRIBUTOR" | "PROVIDER" | "TRANSPORTER";
+const ROLE_LABEL: Record<Role, string> = { CUSTOMER: "Customer", DISTRIBUTOR: "Distributor", PROVIDER: "Provider", TRANSPORTER: "Transporter" };
 
 export function RegisterForm() {
   const router = useRouter();
@@ -62,7 +62,7 @@ export function RegisterForm() {
         {error && <AlertBox>{error}</AlertBox>}
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold">I am a</legend>
-          <div className="flex gap-4" role="radiogroup">
+          <div className="flex flex-wrap gap-x-4" role="radiogroup">
             {(Object.keys(ROLE_LABEL) as Role[]).map((r) => (
               <label key={r} className="flex min-h-11 items-center gap-2 text-base">
                 <input type="radio" name="role" value={r} checked={role === r} onChange={() => setRole(r)} />

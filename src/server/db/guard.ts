@@ -45,3 +45,15 @@ export function isAssertFailure(err: unknown): boolean {
   }
   return false;
 }
+
+/** True when some error in the .cause chain is a SQLite UNIQUE / PRIMARY KEY constraint violation (optionally mentioning `column`, e.g. "transport_requests.po_id"). */
+export function isUniqueViolation(err: unknown, column?: string): boolean {
+  for (let e: unknown = err, depth = 0; e && depth < 6; depth++) {
+    const o = e as { code?: unknown; extendedCode?: unknown; message?: unknown };
+    const coded = [o.code, o.extendedCode].some((c) => c === "SQLITE_CONSTRAINT_UNIQUE" || c === "SQLITE_CONSTRAINT_PRIMARYKEY");
+    const msg = String(o.message ?? "");
+    if ((coded || msg.includes("UNIQUE constraint failed")) && (!column || msg.includes(column))) return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}

@@ -5,6 +5,8 @@ import { poIdSchema } from "@/lib/validation/drafts";
 import { requireRolePage } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
 import { AppError } from "@/server/errors";
+import { todayIst } from "@/lib/dates";
+import { transportForPos } from "@/server/services/transport-views";
 import { getPo } from "@/server/services/pos";
 import { getPoInvoicing } from "@/server/services/provider-invoices";
 
@@ -19,9 +21,10 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     const db = getDb();
     const po = await getPo(db, user, id.data);
     const invoicing = po.status === "DRAFT" ? undefined : await getPoInvoicing(db, user, id.data);
+    const transport = await transportForPos(db, user, id.data);
     return (
       <RoleShell role="DISTRIBUTOR" title="Purchase order" back={{ href: `/distributor/pos?tab=${from}`, label: from === "all" ? "All POs" : "Placed POs" }} userName={user.name}>
-        <DistributorPoView po={po} invoicing={invoicing} />
+        <DistributorPoView po={po} invoicing={invoicing} transport={transport} today={todayIst()} />
       </RoleShell>
     );
   } catch (e) {

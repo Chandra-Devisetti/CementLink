@@ -127,11 +127,11 @@ describe("reset-db + v2 seed", () => {
       expect(existsSync(file)).toBe(true);
       const db = createDb(`file:${file}`);
       const u = await db.all<{ role: string; n: number }>(sql`SELECT role, count(*) AS n FROM users WHERE status='ACTIVE' GROUP BY role`);
-      expect(Object.fromEntries(u.map((r) => [r.role, Number(r.n)]))).toEqual({ ADMIN: 1, CUSTOMER: 1, DISTRIBUTOR: 1, PROVIDER: 2 });
+      expect(Object.fromEntries(u.map((r) => [r.role, Number(r.n)]))).toEqual({ ADMIN: 1, CUSTOMER: 1, DISTRIBUTOR: 1, PROVIDER: 2, TRANSPORTER: 1 });
       const l = await db.all<{ n: number }>(sql`SELECT count(*) AS n FROM links WHERE status='ACTIVE'`);
       expect(Number(l[0].n)).toBe(3);
       const hashes = await db.all<{ h: string }>(sql`SELECT password_hash AS h FROM users WHERE email LIKE '%@example.com' AND role <> 'ADMIN'`);
-      expect(new Set(hashes.map((r) => r.h)).size).toBe(4); // per-user salts
+      expect(new Set(hashes.map((r) => r.h)).size).toBe(5); // per-user salts
       await expect(seedDemo(db, "DemoPass123!")).resolves.toBe(0); // idempotent
       await db.run(sql`UPDATE users SET role = 'CUSTOMER' WHERE email = 'giri@example.com'`);
       await expect(seedDemo(db, "DemoPass123!")).rejects.toThrow(/giri@example.com/);

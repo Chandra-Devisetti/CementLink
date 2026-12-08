@@ -20,7 +20,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const requested = (await searchParams).tab;
   const tab = TABS.find((t) => t.key === requested)?.key ?? "drafts";
   const db = getDb();
-  const providers = await listLinkedProviders(db, user.id);
+  const providers = await listLinkedProviders(db, user);
   const all = await listPos(db, user, { status: tab === "drafts" ? "DRAFT" : undefined, excludeDraft: tab === "placed", page: 1, limit: 50 });
   const rows = all.rows;
   return (

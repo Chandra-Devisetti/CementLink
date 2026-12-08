@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { Db } from "../db/client";
+import { isUniqueViolation } from "../db/guard";
 import { users, type Role, type User } from "../db/schema";
 import { hashPassword, verifyPassword } from "../auth/password";
 import { purgeOldAttempts, type LimitKey, releaseAttempts, reserveAttempts, type RateLimitOptions } from "../auth/rate-limit";
@@ -11,12 +12,6 @@ export type PublicUser = Pick<User, "id" | "email" | "role" | "status" | "name">
 
 export function toPublicUser(u: User): PublicUser {
   return { id: u.id, email: u.email, role: u.role, status: u.status, name: u.name };
-}
-
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string; extendedCode?: string } };
-  const codes = [e?.code, e?.cause?.code, e?.cause?.extendedCode];
-  return codes.some((c) => c === "SQLITE_CONSTRAINT_UNIQUE" || c === "SQLITE_CONSTRAINT_PRIMARYKEY");
 }
 
 export async function registerUser(db: Db, input: RegisterInput, now = Date.now()): Promise<User> {

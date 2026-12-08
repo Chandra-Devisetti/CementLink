@@ -17,6 +17,9 @@ export default async function PendingPage() {
     <Card className="w-full max-w-sm space-y-4 text-center">
       <Clock className="mx-auto" aria-hidden />
       <h1 className="text-xl font-semibold">{rejected ? "Your account was not approved" : "Waiting for admin approval"}</h1>
+      {actor.role === "TRANSPORTER" && actor.status === "PENDING" && (
+        <p className="text-sm text-muted">Once an admin approves your transport company, distributors can find you and send transport requests.</p>
+      )}
       <LogoutButton />
     </Card>
   );

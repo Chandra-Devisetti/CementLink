@@ -6,7 +6,7 @@ import { migrate } from "drizzle-orm/libsql/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, type Db } from "@/server/db/client";
 import { assertForeignKeysOk } from "../../scripts/migrate";
-import { seedDemo } from "../../scripts/seed";
+import { DEMO_USERS, seedDemo } from "../../scripts/seed";
 
 const DRIZZLE = path.resolve(import.meta.dirname, "../../drizzle");
 let dir: string;
@@ -31,7 +31,7 @@ beforeAll(async () => {
   dir = mkdtempSync(path.join(tmpdir(), "cl-v22a-"));
   db = createDb(`file:${path.join(dir, "t.db")}`);
   await migrate(db, { migrationsFolder: folderUpTo0006(dir) });
-  await seedDemo(db, "Passw0rd!x");
+  await seedDemo(db, "Passw0rd!x", Date.now(), DEMO_USERS.filter((u) => u.role !== "TRANSPORTER")); // the 0006 schema has no TRANSPORTER role
   const giri = await userId("giri@example.com");
   const anjani = await userId("anjani@example.com");
   await db.run(sql`INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES ('s1', ${giri}, 'h1', 9999999999999, 1)`);

@@ -14,6 +14,7 @@ export const DEMO_USERS: readonly Demo[] = [
   { key: "giri", email: "giri@example.com", role: "DISTRIBUTOR", name: "Giri", businessName: "Giri Traders", city: "Hyderabad", phone: "9000000002" },
   { key: "anjani", email: "anjani@example.com", role: "PROVIDER", name: "Anjani Cement", businessName: "Anjani Cement", city: "Nalgonda", phone: "9000000003" },
   { key: "ambuja", email: "ambuja@example.com", role: "PROVIDER", name: "Ambuja Cement", businessName: "Ambuja Cement", city: "Nalgonda", phone: "9000000004" },
+  { key: "meena", email: "meena@example.com", role: "TRANSPORTER", name: "Meena", businessName: "Meena Transports", city: "Pune", phone: "9000000005" },
 ];
 
 /** [upper, lower, kind]: Anjani-Giri, Ambuja-Giri, Giri-Ramu. */
@@ -24,10 +25,10 @@ export const DEMO_LINKS: readonly [string, string, LinkKind][] = [
 ];
 
 /** Idempotent v2 demo data: all users ACTIVE, all links ACTIVE. Each user gets its own salted hash. Returns users created. */
-export async function seedDemo(db: Db, password: string, now = Date.now()): Promise<number> {
+export async function seedDemo(db: Db, password: string, now = Date.now(), demoUsers: readonly Demo[] = DEMO_USERS): Promise<number> {
   const ids = new Map<string, string>();
   let created = 0;
-  for (const d of DEMO_USERS) {
+  for (const d of demoUsers) {
     const [existing] = await db
       .select({ id: users.id, role: users.role, status: users.status })
       .from(users)

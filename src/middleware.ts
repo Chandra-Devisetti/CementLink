@@ -14,6 +14,7 @@ export const config = {
     "/customer/:path*",
     "/distributor/:path*",
     "/provider/:path*",
+    "/transporter/:path*",
     "/admin/:path*",
     "/pending",
   ],

@@ -2,13 +2,15 @@ import { sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { Db } from "../db/client";
 import { AppError } from "../errors";
+import { assertRole } from "../auth/assert-role";
 import { activeUser, istDate as istDateSql } from "../db/fragments";
-import { assertSql, guardedBatch, isAssertFailure } from "../db/guard";
+import { assertSql, guardedBatch, isAssertFailure, isUniqueViolation } from "../db/guard";
 import type { PoStatus, User } from "../db/schema";
 import { istDate, todayIst } from "@/lib/dates";
 import { formatTonnes } from "@/lib/qty";
 import { invoiceAmountPaise, type CreateProviderInvoiceInput } from "@/lib/validation/provider-invoices";
 import { partyLabel } from "./party-label";
+import { partyRole, sideCols, type PartyRole } from "./party-role";
 
 /** Provider invoices (ADR-001 6.5): guarded insert capped by the PO quantity, PO -> INVOICED rollup in the same batch. */
 
@@ -40,11 +42,6 @@ export interface PoInvoicing {
   invoiceCount: number;
 }
 
-type Role = "PROVIDER" | "DISTRIBUTOR";
-function providerOrDistributor(role: string): Role {
-  if (role !== "PROVIDER" && role !== "DISTRIBUTOR") throw new AppError("FORBIDDEN", "Not allowed", 403);
-  return role;
-}
 
 interface RawInvoice {
   id: string;
@@ -60,16 +57,7 @@ interface RawInvoice {
   other_business: string | null;
 }
 
-export function isUniqueViolation(e: unknown): boolean {
-  for (let cur: unknown = e, i = 0; cur && i < 6; i += 1) {
-    const msg = String((cur as { message?: unknown }).message ?? "");
-    if (msg.includes("UNIQUE constraint failed") && msg.includes("provider_invoices.provider_id") && msg.includes("provider_invoices.invoice_no")) return true;
-    cur = (cur as { cause?: unknown }).cause;
-  }
-  return false;
-}
-
-const toView = (r: RawInvoice, otherRole: Role): ProviderInvoiceView => ({
+const toView = (r: RawInvoice, otherRole: PartyRole): ProviderInvoiceView => ({
   id: r.id,
   poId: r.po_id,
   counterparty: partyLabel(r.other_business, otherRole, r.other_id),
@@ -82,13 +70,13 @@ const toView = (r: RawInvoice, otherRole: Role): ProviderInvoiceView => ({
   createdAt: Number(r.created_at),
 });
 
-const SELECT = (role: Role) => {
-  const other = role === "PROVIDER" ? sql.raw("pi.distributor_id") : sql.raw("pi.provider_id");
+const SELECT = (role: PartyRole) => {
+  const other = sql.raw(`pi.${sideCols(role).other}`);
   return sql`SELECT pi.id, pi.po_id, pi.invoice_no, pi.invoice_date, pi.qty_kg, pi.rate_per_tonne_paise AS rate, pi.amount_paise AS amount, pi.status, pi.created_at,
     u.id AS other_id, u.business_name AS other_business
     FROM provider_invoices pi JOIN users u ON u.id = ${other}`;
 };
-const ownCol = (role: Role) => sql.raw(role === "PROVIDER" ? "pi.provider_id" : "pi.distributor_id");
+const ownCol = (role: PartyRole) => sql.raw(`pi.${sideCols(role).own}`);
 
 interface OwnPo {
   status: PoStatus;
@@ -117,6 +105,7 @@ const duplicate = () => new AppError("DUPLICATE_INVOICE_NO", "Invoice number alr
  * The batch is one write transaction, so concurrent inserts cannot jointly exceed the cap. There is no cap on the amount: the rate is free.
  */
 export async function createProviderInvoice(db: Db, actor: User, poId: string, input: CreateProviderInvoiceInput, now = Date.now()): Promise<{ id: string; amountPaise: number }> {
+  assertRole(actor, "PROVIDER");
   const { invoiceNo, invoiceDate, qtyKg, ratePerTonnePaise } = input;
   const po = await readOwn(db, actor.id, poId);
   if (po.status !== "DISPATCHED") {
@@ -148,7 +137,7 @@ export async function createProviderInvoice(db: Db, actor: User, poId: string, i
           OR (SELECT status FROM purchase_orders WHERE id = ${poId}) = 'INVOICED')`),
     ]);
   } catch (e) {
-    if (isUniqueViolation(e)) throw duplicate();
+    if (isUniqueViolation(e, "provider_invoices.invoice_no")) throw duplicate();
     if (!isAssertFailure(e)) throw e;
     await diagnose(db, actor.id, poId, input);
     throw conflict();
@@ -170,18 +159,18 @@ async function diagnose(db: Db, providerId: string, poId: string, input: CreateP
 }
 
 /** Own invoices only: a provider sees what it issued, a distributor what it received (read-only). Newest first. */
-export async function listProviderInvoices(db: Db, actor: User & { role: string }, { page, limit }: { page: number; limit: number }): Promise<{ rows: ProviderInvoiceView[]; total: number }> {
-  const role = providerOrDistributor(actor.role);
+export async function listProviderInvoices(db: Db, actor: User, { page, limit }: { page: number; limit: number }): Promise<{ rows: ProviderInvoiceView[]; total: number }> {
+  const role = partyRole(actor.role);
   const rows = await db.all<RawInvoice>(sql`${SELECT(role)} WHERE ${ownCol(role)} = ${actor.id} ORDER BY pi.created_at DESC, pi.id DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`);
   const [t] = await db.all<{ n: number }>(sql`SELECT count(*) AS n FROM provider_invoices pi WHERE ${ownCol(role)} = ${actor.id}`);
-  const otherRole: Role = role === "PROVIDER" ? "DISTRIBUTOR" : "PROVIDER";
+  const otherRole: PartyRole = sideCols(role).otherRole;
   return { rows: rows.map((r) => toView(r, otherRole)), total: Number(t?.n ?? 0) };
 }
 
 /** Invoicing summary of one of the caller's own POs (provider or distributor); anything else is 404. */
-export async function getPoInvoicing(db: Db, actor: User & { role: string }, poId: string): Promise<PoInvoicing> {
-  const role = providerOrDistributor(actor.role);
-  const col = sql.raw(role === "PROVIDER" ? "p.provider_id" : "p.distributor_id");
+export async function getPoInvoicing(db: Db, actor: User, poId: string): Promise<PoInvoicing> {
+  const role = partyRole(actor.role);
+  const col = sql.raw(`p.${sideCols(role).own}`);
   const [po] = await db.all<{ status: PoStatus; qty_kg: number; rate: number | null; invoiced_kg: number }>(sql`SELECT p.status, p.qty_kg, p.rate_per_tonne_paise AS rate,
     (SELECT COALESCE(SUM(qty_kg), 0) FROM provider_invoices WHERE po_id = p.id) AS invoiced_kg
     FROM purchase_orders p WHERE p.id = ${poId} AND ${col} = ${actor.id} AND p.status <> 'DRAFT'`);
@@ -189,7 +178,7 @@ export async function getPoInvoicing(db: Db, actor: User & { role: string }, poI
   const rows = await db.all<RawInvoice>(sql`${SELECT(role)} WHERE pi.po_id = ${poId} AND ${ownCol(role)} = ${actor.id} ORDER BY pi.created_at DESC, pi.id DESC LIMIT ${PO_INVOICE_PREVIEW}`);
   const [t] = await db.all<{ n: number }>(sql`SELECT count(*) AS n FROM provider_invoices pi WHERE pi.po_id = ${poId} AND ${ownCol(role)} = ${actor.id}`);
   const invoicedKg = Number(po.invoiced_kg);
-  const otherRole: Role = role === "PROVIDER" ? "DISTRIBUTOR" : "PROVIDER";
+  const otherRole: PartyRole = sideCols(role).otherRole;
   return {
     poId,
     poStatus: po.status,
