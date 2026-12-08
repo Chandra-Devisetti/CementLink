@@ -23,7 +23,7 @@ export const users = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (t) => [
-    check("users_role_chk", sql`${t.role} IN ('CUSTOMER','DISTRIBUTOR','PROVIDER','ADMIN')`),
+    check("users_role_chk", sql`${t.role} IN ('CUSTOMER','DISTRIBUTOR','PROVIDER','ADMIN','TRANSPORTER')`),
     check("users_status_chk", sql`${t.status} IN ('PENDING','ACTIVE','REJECTED')`),
   ],
 );
@@ -221,14 +221,57 @@ export const dispatches = sqliteTable(
     dispatchDate: text("dispatch_date").notNull(), // YYYY-MM-DD (IST)
     vehicleNo: text("vehicle_no"),
     driverPhone: text("driver_phone"),
+    transportRequestId: text("transport_request_id").references((): AnySQLiteColumn => transportRequests.id),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [
     uniqueIndex("dispatches_po_uq").on(t.poId),
+    uniqueIndex("dispatches_transport_request_uq").on(t.transportRequestId), // one dispatch per request; NULL (legacy) rows may repeat
     index("dispatches_dist_date_idx").on(t.distributorId, t.dispatchDate),
     index("dispatches_date_idx").on(t.dispatchDate),
     check("dispatches_vehicle_chk", sql`${t.vehicleNo} IS NULL OR (length(${t.vehicleNo}) BETWEEN 4 AND 12 AND ${t.vehicleNo} NOT GLOB '*[^A-Z0-9]*')`),
     check("dispatches_phone_chk", sql`${t.driverPhone} IS NULL OR (length(${t.driverPhone}) = 10 AND ${t.driverPhone} GLOB '[6-9]*' AND ${t.driverPhone} NOT GLOB '*[^0-9]*')`),
+  ],
+);
+
+export const TRANSPORT_STATUSES = ["REQUESTED", "ACCEPTED", "REJECTED", "CANCELLED"] as const;
+export type TransportStatus = (typeof TRANSPORT_STATUSES)[number];
+
+export const transportRequests = sqliteTable(
+  "transport_requests",
+  {
+    id: text("id").primaryKey(),
+    poId: text("po_id")
+      .notNull()
+      .references(() => purchaseOrders.id),
+    distributorId: userRef("distributor_id"),
+    transporterId: userRef("transporter_id"),
+    status: text("status", { enum: TRANSPORT_STATUSES }).notNull().default("REQUESTED"),
+    version: integer("version").notNull().default(0),
+    vehicleNo: text("vehicle_no").notNull(),
+    driverName: text("driver_name").notNull(),
+    driverPhone: text("driver_phone").notNull(),
+    pickupDate: text("pickup_date").notNull(), // YYYY-MM-DD (IST)
+    note: text("note"),
+    rejectReason: text("reject_reason"),
+    decidedAt: integer("decided_at"),
+    cancelledAt: integer("cancelled_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("transport_requests_po_open_uq").on(t.poId).where(sql`${t.status} IN ('REQUESTED','ACCEPTED')`),
+    index("transport_requests_po_idx").on(t.poId, t.createdAt),
+    index("transport_requests_transporter_idx").on(t.transporterId, t.status, t.createdAt),
+    index("transport_requests_distributor_idx").on(t.distributorId, t.status, t.createdAt),
+    check("transport_requests_status_chk", sql`${t.status} IN ('REQUESTED','ACCEPTED','REJECTED','CANCELLED')`),
+    check("transport_requests_parties_chk", sql`${t.transporterId} <> ${t.distributorId}`),
+    check("transport_requests_vehicle_chk", sql`length(${t.vehicleNo}) BETWEEN 4 AND 12 AND ${t.vehicleNo} NOT GLOB '*[^A-Z0-9]*'`),
+    check("transport_requests_driver_chk", sql`length(trim(${t.driverName})) BETWEEN 2 AND 80`),
+    check("transport_requests_phone_chk", sql`length(${t.driverPhone}) = 10 AND ${t.driverPhone} GLOB '[6-9]*' AND ${t.driverPhone} NOT GLOB '*[^0-9]*'`),
+    check("transport_requests_pickup_chk", sql`${t.pickupDate} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`),
+    check("transport_requests_note_chk", sql`${t.note} IS NULL OR length(${t.note}) <= 300`),
+    check("transport_requests_reject_chk", sql`(${t.status} <> 'REJECTED' OR length(trim(coalesce(${t.rejectReason}, ''))) > 0) AND (${t.rejectReason} IS NULL OR length(${t.rejectReason}) <= 300)`),
   ],
 );
 

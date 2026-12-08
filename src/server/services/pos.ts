@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { AppError } from "../errors";
+import { assertRole } from "../auth/assert-role";
 import type { PoStatus, User } from "../db/schema";
 import { partyLabel } from "./party-label";
 
@@ -76,12 +77,24 @@ interface RawItem {
   needed_by: string;
 }
 
-const scope = (a: User): SQL =>
-  a.role === "DISTRIBUTOR"
-    ? sql`p.distributor_id = ${a.id}`
-    : a.role === "PROVIDER"
-      ? sql`p.provider_id = ${a.id} AND p.status <> 'DRAFT'`
-      : sql`p.status NOT IN ('DRAFT','REJECTED') AND EXISTS (SELECT 1 FROM po_items i JOIN orders o ON o.id = i.order_id WHERE i.po_id = p.id AND o.customer_id = ${a.id})`;
+function scope(a: User): SQL {
+  switch (a.role) {
+    case "DISTRIBUTOR":
+      return sql`p.distributor_id = ${a.id}`;
+    case "PROVIDER":
+      return sql`p.provider_id = ${a.id} AND p.status <> 'DRAFT'`;
+    case "CUSTOMER":
+      return sql`p.status NOT IN ('DRAFT','REJECTED') AND EXISTS (SELECT 1 FROM po_items i JOIN orders o ON o.id = i.order_id WHERE i.po_id = p.id AND o.customer_id = ${a.id})`;
+    case "ADMIN":
+    case "TRANSPORTER":
+      throw new AppError("FORBIDDEN", "Not allowed", 403);
+    default: {
+      const _never: never = a.role;
+      void _never;
+      throw new AppError("FORBIDDEN", "Not allowed", 403);
+    }
+  }
+}
 
 const SELECT = sql`SELECT p.id, p.status, p.version, p.provider_id, pr.business_name AS p_business, d.business_name AS d_business, p.distributor_id,
     p.rate_per_tonne_paise AS rate, p.total_paise AS total, p.qty_kg AS qty,
@@ -102,6 +115,7 @@ async function itemsFor(db: Db, actor: User, poIds: readonly string[]): Promise<
 }
 
 function toItem(r: RawItem, actor: User): PoItemView {
+  assertRole(actor, "CUSTOMER", "DISTRIBUTOR", "PROVIDER");
   const customer = actor.role === "CUSTOMER" ? null : partyLabel(r.c_business, "CUSTOMER", r.c_id, actor.role === "DISTRIBUTOR" ? r.c_name : null);
   const provider = actor.role === "PROVIDER";
   const distributor = actor.role === "DISTRIBUTOR";
@@ -120,6 +134,7 @@ function toItem(r: RawItem, actor: User): PoItemView {
 }
 
 function toView(r: RawPo, items: RawItem[], actor: User): PoView {
+  assertRole(actor, "CUSTOMER", "DISTRIBUTOR", "PROVIDER");
   const customer = actor.role === "CUSTOMER";
   return {
     id: r.id,
@@ -145,6 +160,7 @@ export async function listPos(
   actor: User,
   opts: { status?: PoStatus; excludeDraft?: boolean; orderId?: string; distributorId?: string; page: number; limit: number },
 ): Promise<{ rows: PoView[]; total: number }> {
+  assertRole(actor, "CUSTOMER", "DISTRIBUTOR", "PROVIDER");
   const filters = sql.join(
     [scope(actor), ...(opts.status ? [sql`p.status = ${opts.status}`] : []), ...(opts.excludeDraft ? [sql`p.status <> 'DRAFT'`] : []), ...(opts.distributorId ? [sql`p.distributor_id = ${opts.distributorId}`] : []), ...(opts.orderId ? [sql`EXISTS (SELECT 1 FROM po_items i WHERE i.po_id = p.id AND i.order_id = ${opts.orderId})`] : [])],
     sql` AND `,
@@ -157,6 +173,7 @@ export async function listPos(
 
 /** One PO in the caller's scope; anything else is 404 (a provider asking for a DRAFT included). */
 export async function getPo(db: Db, actor: User, poId: string): Promise<PoView> {
+  assertRole(actor, "CUSTOMER", "DISTRIBUTOR", "PROVIDER");
   const [r] = await db.all<RawPo>(sql`${SELECT} WHERE p.id = ${poId} AND ${scope(actor)}`);
   if (!r) throw new AppError("NOT_FOUND", "Purchase order not found", 404);
   const items = await itemsFor(db, actor, [r.id]);

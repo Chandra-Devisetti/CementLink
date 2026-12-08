@@ -1,7 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { Db } from "../db/client";
 import { AppError } from "../errors";
+import { assertRole } from "../auth/assert-role";
 import { activeLink } from "../db/fragments";
 import { assertSql, guardedBatch, isAssertFailure } from "../db/guard";
 import { orderAllocations, orders, type OrderStatus, type PoStatus, type User } from "../db/schema";
@@ -46,6 +47,7 @@ const CHOICE = sql`(o.qty_kg - COALESCE((SELECT SUM(a.qty_kg) FROM order_allocat
  * is implied by one activeLink per allocation). Post-assert: SUM(allocations) <= qty and the row count matches.
  */
 export async function createOrder(db: Db, actor: User, input: CreateOrderInput, now = Date.now()): Promise<{ id: string; choiceKg: number }> {
+  assertRole(actor, "CUSTOMER");
   const id = uuidv7();
   const allocSum = input.allocations.reduce((s, a) => s + a.qtyKg, 0);
   const providerGate = input.allocations.map((a) => sql`${activeLink(a.providerId, input.distributorId, "PROVIDER_DISTRIBUTOR")}`);
@@ -84,6 +86,7 @@ async function diagnoseCreate(db: Db, actor: User, input: CreateOrderInput): Pro
 
 /** Customer cancels its own order while REQUESTED (C). */
 export async function cancelOrder(db: Db, actor: User, orderId: string, now = Date.now()): Promise<void> {
+  assertRole(actor, "CUSTOMER");
   const res = await db.run(sql`
     UPDATE orders SET status = 'CANCELLED', cancelled_at = ${now}, updated_at = ${now}
     WHERE id = ${orderId} AND customer_id = ${actor.id} AND status = 'REQUESTED'`);
@@ -95,6 +98,7 @@ export async function cancelOrder(db: Db, actor: User, orderId: string, now = Da
 
 /** Distributor marks its DISPATCHED order delivered (C): a single conditional UPDATE, so a double click has one winner. */
 export async function deliverOrder(db: Db, actor: User, orderId: string, now = Date.now()): Promise<void> {
+  assertRole(actor, "DISTRIBUTOR");
   const res = await db.run(sql`
     UPDATE orders SET status = 'DELIVERED', delivered_at = ${now}, updated_at = ${now}
     WHERE id = ${orderId} AND distributor_id = ${actor.id} AND status = 'DISPATCHED'`);
@@ -137,7 +141,23 @@ function toSummary(r: RawOrder, actor: User): OrderSummary {
   };
 }
 
-const scope = (actor: User) => (actor.role === "CUSTOMER" ? sql`o.customer_id = ${actor.id}` : sql`o.distributor_id = ${actor.id}`);
+function scope(actor: User): SQL {
+  switch (actor.role) {
+    case "CUSTOMER":
+      return sql`o.customer_id = ${actor.id}`;
+    case "DISTRIBUTOR":
+      return sql`o.distributor_id = ${actor.id}`;
+    case "PROVIDER":
+    case "ADMIN":
+    case "TRANSPORTER":
+      throw new AppError("FORBIDDEN", "Not allowed", 403);
+    default: {
+      const _never: never = actor.role;
+      void _never;
+      throw new AppError("FORBIDDEN", "Not allowed", 403);
+    }
+  }
+}
 
 /** Own orders (customer) or orders addressed to the caller (distributor), newest first. */
 export async function listOrders(
@@ -145,6 +165,7 @@ export async function listOrders(
   actor: User,
   opts: { status?: OrderStatus; page: number; limit: number },
 ): Promise<{ rows: OrderSummary[]; total: number }> {
+  assertRole(actor, "CUSTOMER", "DISTRIBUTOR");
   const status = opts.status ? sql`AND o.status = ${opts.status}` : sql``;
   const rows = await db.all<RawOrder>(
     sql`${SELECT} WHERE ${scope(actor)} ${status} ORDER BY o.created_at DESC, o.id DESC LIMIT ${opts.limit} OFFSET ${(opts.page - 1) * opts.limit}`,
@@ -155,6 +176,7 @@ export async function listOrders(
 
 /** One order with its allocations. Out-of-scope ids are 404. */
 export async function getOrder(db: Db, actor: User, orderId: string): Promise<OrderDetail> {
+  assertRole(actor, "CUSTOMER", "DISTRIBUTOR");
   const [r] = await db.all<RawOrder>(sql`${SELECT} WHERE o.id = ${orderId} AND ${scope(actor)}`);
   if (!r) throw new AppError("NOT_FOUND", "Order not found", 404);
   const allocs = await db.all<{ provider_id: string; business_name: string | null; qty_kg: number }>(
