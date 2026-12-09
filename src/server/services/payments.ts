@@ -64,6 +64,8 @@ export async function createPaymentOrder(db: Db, actor: User, invoiceId: string,
   if (!inv) throw new AppError("NOT_FOUND", "Invoice not found", 404);
   if (inv.status === "PAID") throw new AppError("INVALID_STATE", "This invoice is already paid", 409);
   if (inv.status !== "PAYMENT_REQUESTED") throw new AppError("INVALID_STATE", "The distributor has not requested payment for this invoice yet", 409);
+  const [manual] = await db.all<{ n: number }>(sql`SELECT count(*) AS n FROM customer_payments WHERE customer_invoice_id = ${invoiceId}`);
+  if (Number(manual?.n ?? 0) > 0) throw new AppError("INVALID_STATE", "Part of this invoice was paid manually. Record the rest as a manual payment", 409);
 
   const reuse = async (): Promise<PaymentOrderView | null> => {
     const open = await openAttempt(db, invoiceId);

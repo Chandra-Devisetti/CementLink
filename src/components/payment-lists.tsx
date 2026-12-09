@@ -25,13 +25,13 @@ export function BalanceSummary({ balances, title, empty, href }: { balances: Bal
   );
 }
 
-/** Distributor only: money still to receive from customers (invoices not yet paid through the webhook-confirmed Razorpay flow). */
+/** Distributor only: money still to receive from customers (net of online and manual payments). */
 export function ReceivableSummary({ receivable }: { receivable: Receivable }) {
   return (
     <section aria-label="To receive from customers" className="space-y-2 rounded-card border border-border bg-surface p-4">
       <h2 className="text-xl font-semibold">To receive from customers</h2>
       <p className="text-3xl font-semibold tabular-nums" data-testid="receivable-total">{formatPaise(receivable.toReceivePaise)}</p>
-      <p className="text-sm tabular-nums text-muted">Invoiced {formatPaise(receivable.invoicedPaise)} - Paid online {formatPaise(receivable.paidPaise)}</p>
+      <p className="text-sm tabular-nums text-muted">Invoiced {formatPaise(receivable.invoicedPaise)} - Paid {formatPaise(receivable.paidPaise)}</p>
       {receivable.rows.length === 0 ? <p className="text-sm text-muted">No customer invoices yet.</p> : (
         <ul className="space-y-1">
           {receivable.rows.map((r) => (
@@ -43,7 +43,7 @@ export function ReceivableSummary({ receivable }: { receivable: Receivable }) {
   );
 }
 
-export function ReceiptList({ rows, total, empty, label }: { rows: ProviderPaymentView[]; total?: number; empty: string; label: string }) {
+export function ReceiptList({ rows, total, empty, label, showEntered = false }: { rows: ProviderPaymentView[]; total?: number; empty: string; label: string; showEntered?: boolean }) {
   if (rows.length === 0) return <p className="rounded-card border border-border bg-surface p-4 text-sm">{empty}</p>;
   return (
     <div className="space-y-2">
@@ -52,7 +52,7 @@ export function ReceiptList({ rows, total, empty, label }: { rows: ProviderPayme
           <li key={p.id} className="rounded-input border border-border bg-surface p-3 text-sm" data-testid="receipt-row">
             <div className="flex items-start justify-between gap-2">
               <p className="font-semibold tabular-nums">{formatPaise(p.amountPaise)}</p>
-              <p className="tabular-nums">{p.paidOn}</p>
+              <p className="tabular-nums">{p.paidOn}{showEntered && <span className="block text-xs text-muted">entered {new Date(p.createdAt + 330 * 60_000).toISOString().slice(0, 10)}</span>}</p>
             </div>
             <p className="text-muted">{p.counterparty} - invoice {p.invoiceNo} - {p.mode}{p.reference ? ` - ${p.reference}` : ""}</p>
           </li>
@@ -63,7 +63,9 @@ export function ReceiptList({ rows, total, empty, label }: { rows: ProviderPayme
   );
 }
 
-export function InvoiceBalanceList({ rows, empty, children }: { rows: InvoiceBalanceView[]; empty: string; children?: (r: InvoiceBalanceView) => React.ReactNode }) {
+type BalanceLine = Pick<InvoiceBalanceView, "id" | "invoiceNo" | "invoiceDate" | "counterparty" | "amountPaise" | "paidPaise" | "outstandingPaise">;
+
+export function InvoiceBalanceList<T extends BalanceLine>({ rows, empty, children }: { rows: T[]; empty: string; children?: (r: T) => React.ReactNode }) {
   if (rows.length === 0) return <p className="rounded-card border border-border bg-surface p-4 text-sm">{empty}</p>;
   return (
     <ul className="space-y-2">

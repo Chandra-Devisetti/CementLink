@@ -98,18 +98,27 @@ export async function handleRazorpayWebhook(db: Db, input: { rawBody: string; si
   const [other] = await db.all<{ n: number }>(sql`SELECT count(*) AS n FROM payments WHERE customer_invoice_id = ${p.invoice_id} AND status = 'PAID' AND id <> ${p.id}`);
   if (Number(other?.n ?? 0) > 0) return done("duplicate_payment", [flag("duplicate_payment")]);
 
+  // V22h: money already recorded manually on this invoice means this capture cannot be applied; flag it for a refund.
+  const [manual] = await db.all<{ n: number }>(sql`SELECT count(*) AS n FROM customer_payments WHERE customer_invoice_id = ${p.invoice_id}`);
+  if (Number(manual?.n ?? 0) > 0) return done("manual_payment_exists", [flag("manual_payment_exists")]);
+
   try {
     return await markPaid();
   } catch (e) {
     // A racing capture won between the pre-read and the batch: nothing was written, so record this one as a duplicate payment.
-    if (isAssertFailure(e) || isPaidUniqueViolation(e)) return done("duplicate_payment", [flag("duplicate_payment")]);
+    if (isAssertFailure(e) || isPaidUniqueViolation(e)) {
+      const [m] = await db.all<{ n: number }>(sql`SELECT count(*) AS n FROM customer_payments WHERE customer_invoice_id = ${p.invoice_id}`);
+      const why = Number(m?.n ?? 0) > 0 ? "manual_payment_exists" : "duplicate_payment";
+      return done(why, [flag(why)]);
+    }
     throw e;
   }
 
   function markPaid(): Promise<WebhookOutcome> {
     return done("paid", [
     sql`UPDATE payments SET status = 'PAID', razorpay_payment_id = ${rzpPaymentId}, failure_reason = NULL, paid_at = ${now}, updated_at = ${now}
-      WHERE id = ${p.id} AND status <> 'PAID' AND NOT EXISTS (SELECT 1 FROM payments o WHERE o.customer_invoice_id = ${p.invoice_id} AND o.status = 'PAID' AND o.id <> ${p.id})`,
+      WHERE id = ${p.id} AND status <> 'PAID' AND NOT EXISTS (SELECT 1 FROM payments o WHERE o.customer_invoice_id = ${p.invoice_id} AND o.status = 'PAID' AND o.id <> ${p.id})
+        AND NOT EXISTS (SELECT 1 FROM customer_payments cp WHERE cp.customer_invoice_id = ${p.invoice_id})`,
     sql`UPDATE customer_invoices SET status = 'PAID', paid_at = ${now} WHERE id = ${p.invoice_id} AND status = 'PAYMENT_REQUESTED'
       AND EXISTS (SELECT 1 FROM payments WHERE id = ${p.id} AND status = 'PAID')`,
     sql`UPDATE payments SET status = 'FAILED', failure_reason = 'superseded', updated_at = ${now}

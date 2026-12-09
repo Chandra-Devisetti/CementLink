@@ -3,6 +3,7 @@ import { OrderDetailView } from "@/components/order-detail";
 import { RoleShell } from "@/components/role-shell";
 import { orderIdSchema } from "@/lib/validation/orders";
 import { requireRolePage } from "@/server/auth/guards";
+import { onlinePaymentsAvailable } from "@/server/payments/gateway";
 import { getDb } from "@/server/db/client";
 import { AppError } from "@/server/errors";
 import { getOrder } from "@/server/services/orders";
@@ -17,7 +18,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     const order = await getOrder(getDb(), user, id.data);
     return (
       <RoleShell role="CUSTOMER" title="Order" back={{ href: "/customer/orders", label: "My orders" }} userName={user.name}>
-        <OrderDetailView order={order} />
+        <OrderDetailView order={order} onlineAvailable={onlinePaymentsAvailable()} />
       </RoleShell>
     );
   } catch (e) {

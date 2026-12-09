@@ -1,4 +1,4 @@
-import { DELIVERY_FLAGS, type DeliveryFlagFilter } from "@/server/services/deliveries";
+import { DELIVERY_FLAGS, type DeliveryFlagFilter } from "@/lib/delivery-flags";
 
 export type DeliveryChip = DeliveryFlagFilter | "all";
 

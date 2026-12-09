@@ -32,6 +32,8 @@ export interface CustomerInvoiceView {
   paymentStatus: PaymentStatus | null;
   /** A capture arrived for an attempt that must not be fulfilled (duplicate or wrong amount): refund it in Razorpay. Shown to the distributor only. */
   needsRefund: boolean;
+  /** V22h: sum of manual payments recorded by the customer. Online payment is only offered while this is 0. */
+  manualPaidPaise: number;
 }
 
 const AMOUNT = (kg: unknown, rate: unknown) => sql`(CAST(${kg} AS INTEGER) * CAST(${rate} AS INTEGER) + 500) / 1000`;
@@ -109,19 +111,20 @@ export async function requestPayment(db: Db, actor: User, invoiceId: string, now
 
 interface Raw {
   id: string; order_id: string; invoice_no: string; invoice_date: string; qty_kg: number; rate: number; amount: number; status: CustomerInvoiceStatus;
-  payment_requested_at: number | null; paid_at: number | null; created_at: number; other_id: string; other_business: string | null; other_name: string; pay_status: PaymentStatus | null; needs_refund: number;
+  payment_requested_at: number | null; paid_at: number | null; created_at: number; other_id: string; other_business: string | null; other_name: string; pay_status: PaymentStatus | null; needs_refund: number; manual_paid: number;
 }
 
 const SELECT = (role: "CUSTOMER" | "DISTRIBUTOR") => sql`SELECT ci.id, ci.order_id, ci.invoice_no, ci.invoice_date, ci.qty_kg, ci.rate_per_tonne_paise AS rate, ci.amount_paise AS amount, ci.status,
     ci.payment_requested_at, ci.paid_at, ci.created_at, u.id AS other_id, u.business_name AS other_business, u.name AS other_name,
     (SELECT p.status FROM payments p WHERE p.customer_invoice_id = ci.id ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS pay_status,
-    EXISTS (SELECT 1 FROM payments p WHERE p.customer_invoice_id = ci.id AND p.failure_reason LIKE 'NEEDS_REFUND:%') AS needs_refund
+    EXISTS (SELECT 1 FROM payments p WHERE p.customer_invoice_id = ci.id AND p.failure_reason LIKE 'NEEDS_REFUND:%') AS needs_refund,
+    (SELECT COALESCE(SUM(CAST(cp.amount_paise AS INTEGER)), 0) FROM customer_payments cp WHERE cp.customer_invoice_id = ci.id) AS manual_paid
   FROM customer_invoices ci JOIN users u ON u.id = ${sql.raw(role === "CUSTOMER" ? "ci.distributor_id" : "ci.customer_id")}`;
 
 const toView = (r: Raw, role: "CUSTOMER" | "DISTRIBUTOR"): CustomerInvoiceView => ({
   id: r.id, orderId: r.order_id, invoiceNo: r.invoice_no, invoiceDate: r.invoice_date, qtyKg: Number(r.qty_kg), ratePerTonnePaise: Number(r.rate), amountPaise: Number(r.amount),
   status: r.status, paymentRequestedAt: r.payment_requested_at === null ? null : Number(r.payment_requested_at), paidAt: r.paid_at === null ? null : Number(r.paid_at),
-  createdAt: Number(r.created_at), paymentStatus: r.pay_status, needsRefund: role === "DISTRIBUTOR" && Number(r.needs_refund) === 1,
+  createdAt: Number(r.created_at), paymentStatus: r.pay_status, needsRefund: role === "DISTRIBUTOR" && Number(r.needs_refund) === 1, manualPaidPaise: Number(r.manual_paid),
   counterparty: role === "CUSTOMER" ? partyLabel(r.other_business, "DISTRIBUTOR", r.other_id) : partyLabel(r.other_business, "CUSTOMER", r.other_id, r.other_name),
 });
 

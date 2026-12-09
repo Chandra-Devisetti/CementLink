@@ -5,6 +5,7 @@ import { todayIst } from "@/lib/dates";
 import { requireRolePage } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
 import { getBalances } from "@/server/services/balances";
+import { listCustomerPayments } from "@/server/services/customer-payments";
 import { listInvoiceBalances, listProviderPayments } from "@/server/services/provider-payments";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const user = await requireRolePage("DISTRIBUTOR");
   const db = getDb();
-  const [balances, payable, paid] = await Promise.all([getBalances(db, user), listInvoiceBalances(db, user, { onlyOutstanding: true }), listProviderPayments(db, user, { page: 1, limit: 20 })]);
+  const [balances, payable, paid, receipts] = await Promise.all([getBalances(db, user), listInvoiceBalances(db, user, { onlyOutstanding: true }), listProviderPayments(db, user, { page: 1, limit: 20 }), listCustomerPayments(db, user, { page: 1, limit: 20 })]);
   const today = todayIst();
   return (
     <RoleShell role="DISTRIBUTOR" title="Payments" userName={user.name}>
@@ -24,6 +25,8 @@ export default async function Page() {
       </InvoiceBalanceList>
       <h2 className="text-xl font-semibold">Payments made</h2>
       <ReceiptList rows={paid.rows} total={paid.total} empty="No payments recorded yet." label="Payments made" />
+      <h2 className="text-xl font-semibold">Customer receipts</h2>
+      <ReceiptList rows={receipts.rows} total={receipts.total} empty="No customer payments recorded yet." label="Customer receipts" showEntered />
     </RoleShell>
   );
 }

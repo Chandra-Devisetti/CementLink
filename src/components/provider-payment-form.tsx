@@ -12,6 +12,8 @@ interface Props {
   invoiceDate: string;
   outstandingPaise: number;
   today: string;
+  /** POST target; defaults to the provider-invoice payments route. */
+  endpoint?: string;
 }
 
 const tryParse = (s: string): number | null => {
@@ -24,7 +26,7 @@ const tryParse = (s: string): number | null => {
 };
 
 /** Record a manual payment against one provider invoice. The server repeats every check; this only guides. */
-export function ProviderPaymentForm({ invoiceId, invoiceNo, invoiceDate, outstandingPaise, today }: Props) {
+export function ProviderPaymentForm({ invoiceId, invoiceNo, invoiceDate, outstandingPaise, today, endpoint }: Props) {
   const router = useRouter();
   const [amount, setAmount] = useState("");
   const [paidOn, setPaidOn] = useState(today);
@@ -45,7 +47,7 @@ export function ProviderPaymentForm({ invoiceId, invoiceNo, invoiceDate, outstan
     setError(null);
     setFields({});
     try {
-      const res = await fetch(`/api/provider-invoices/${encodeURIComponent(invoiceId)}/payments`, {
+      const res = await fetch(endpoint ?? `/api/provider-invoices/${encodeURIComponent(invoiceId)}/payments`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ amount: amount.trim(), paidOn, mode, ...(reference.trim() ? { reference: reference.trim() } : {}) }),

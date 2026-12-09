@@ -1,19 +1,19 @@
 import Link from "next/link";
 import { formatTonnes } from "@/lib/qty";
-import { deliveriesHref, poLinkFromDeliveries } from "@/lib/deliveries-nav";
-import type { DeliveryFlagFilter, DeliveryRow } from "@/server/services/deliveries";
+import { deliveriesHref, poLinkFromDeliveries, type DeliveryChip } from "@/lib/deliveries-nav";
+import type { DeliveryRow } from "@/server/services/deliveries";
 import { PoStatusBadge } from "./po-status-badge";
 import { TransportStatusBadge } from "./transport-status-badge";
 import { cn } from "./ui";
 
-export const CHIPS: { key: DeliveryFlagFilter | "all"; label: string }[] = [
+export const CHIPS: { key: DeliveryChip; label: string }[] = [
   { key: "all", label: "All" },
   { key: "needs_transport", label: "Needs transport" },
   { key: "at_risk", label: "At risk" },
   { key: "in_transit", label: "In transit" },
 ];
 
-const EMPTY: Record<string, string> = {
+const EMPTY: Record<DeliveryChip, string> = {
   all: "No deliveries yet. Placed purchase orders show up here.",
   needs_transport: "Nothing needs transport right now.",
   at_risk: "Nothing is at risk.",
@@ -21,7 +21,7 @@ const EMPTY: Record<string, string> = {
 };
 
 /** Distributor Deliveries board (design T5): chips are links, rows link to the PO page where transport is requested. */
-export function DeliveriesView({ rows, total, active, page, limit }: { rows: DeliveryRow[]; total: number; active: DeliveryFlagFilter | "all"; page: number; limit: number }) {
+export function DeliveriesView({ rows, total, active, page, limit }: { rows: DeliveryRow[]; total: number; active: DeliveryChip; page: number; limit: number }) {
   return (
     <div className="space-y-3">
       <nav aria-label="Delivery filters" className="flex flex-wrap gap-2">

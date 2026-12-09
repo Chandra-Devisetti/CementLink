@@ -26,6 +26,8 @@ export default defineConfig({
       DEMO_SEED_PASSWORD: "DemoPass123!",
       COOKIE_SECURE: "false",
       REQUEST_MAX_PER_HOUR: "100",
+      // Giri opens many orders in a minute across specs; the default per-actor action limit returned 429 on /open and the drafts never appeared.
+      ACTION_MAX_PER_MIN: "5000",
     },
   },
 });

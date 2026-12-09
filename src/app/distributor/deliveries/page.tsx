@@ -17,11 +17,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const limit = 20;
   const flag = parseFlag(requested);
   const args = { flag, limit, today: todayIst() };
-  let { rows, total } = await listDeliveries(getDb(), user, { ...args, page });
-  const last = Math.max(1, Math.ceil(total / limit));
+  const first = await listDeliveries(getDb(), user, { ...args, page });
+  const last = Math.max(1, Math.ceil(first.total / limit));
   // Past the end: clamp to the last page rather than showing an empty list.
   const shown = Math.min(page, last);
-  if (shown !== page) ({ rows, total } = await listDeliveries(getDb(), user, { ...args, page: shown }));
+  const { rows, total } = shown === page ? first : await listDeliveries(getDb(), user, { ...args, page: shown });
   return (
     <RoleShell role="DISTRIBUTOR" title="Deliveries" userName={user.name}>
       <DeliveriesView rows={rows} total={total} active={flag ?? "all"} page={shown} limit={limit} />

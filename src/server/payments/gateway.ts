@@ -51,3 +51,13 @@ export function getGateway(): PaymentGateway {
 
 /** Webhook secret without needing a full gateway (fake works with E2E only). */
 export const getWebhookSecret = (): string => getGateway().webhookSecret;
+
+/** True when getGateway() would succeed. UI uses it to hide the online Pay button instead of letting a click return 503. */
+export function onlinePaymentsAvailable(): boolean {
+  try {
+    getGateway();
+    return true;
+  } catch {
+    return false;
+  }
+}

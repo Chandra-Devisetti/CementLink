@@ -4,6 +4,7 @@ import { AppError } from "../errors";
 import { assertRole } from "../auth/assert-role";
 import { wasActive } from "../db/fragments";
 import type { User } from "../db/schema";
+import { MANUAL_SUM } from "./customer-payments";
 import { partyLabel } from "./party-label";
 import { partyRole, sideCols } from "./party-role";
 
@@ -63,15 +64,15 @@ export async function getBalances(db: Db, actor: User, counterpartyId?: string):
   return { kind: isProvider ? "OUTSTANDING" : "PAYABLE", rows: out, totalOutstandingPaise: Number(tot?.invoiced ?? 0) - Number(tot?.paid ?? 0), ...(receivable ? { receivable } : {}) };
 }
 
-/** Distributor money to receive: customer invoices minus those marked PAID by the Razorpay webhook. Uncapped totals; per-customer rows capped at 200. */
+/** Distributor money to receive: customer invoices minus those marked PAID by the Razorpay webhook. Manual partials count as paid. Uncapped totals; per-customer rows capped at 200. */
 export async function getReceivable(db: Db, actor: User): Promise<Receivable> {
   assertRole(actor, "DISTRIBUTOR");
   const rows = await db.all<{ cid: string; c_business: string | null; c_name: string; invoiced: number; paid: number }>(sql`SELECT u.id AS cid, u.business_name AS c_business, u.name AS c_name, g.invoiced, g.paid
-    FROM (SELECT ci.customer_id AS cid, SUM(CAST(ci.amount_paise AS INTEGER)) AS invoiced, SUM(CASE WHEN ci.status = 'PAID' THEN CAST(ci.amount_paise AS INTEGER) ELSE 0 END) AS paid
+    FROM (SELECT ci.customer_id AS cid, SUM(CAST(ci.amount_paise AS INTEGER)) AS invoiced, SUM(CASE WHEN ci.status = 'PAID' THEN CAST(ci.amount_paise AS INTEGER) ELSE ${MANUAL_SUM(sql`ci.id`)} END) AS paid
       FROM customer_invoices ci WHERE ci.distributor_id = ${actor.id} GROUP BY ci.customer_id) g
     JOIN users u ON u.id = g.cid ORDER BY (g.invoiced - g.paid) DESC, u.id LIMIT 200`);
   const [t] = await db.all<{ invoiced: number | null; paid: number | null }>(sql`SELECT SUM(CAST(amount_paise AS INTEGER)) AS invoiced,
-    SUM(CASE WHEN status = 'PAID' THEN CAST(amount_paise AS INTEGER) ELSE 0 END) AS paid FROM customer_invoices WHERE distributor_id = ${actor.id}`);
+    SUM(CASE WHEN status = 'PAID' THEN CAST(amount_paise AS INTEGER) ELSE ${MANUAL_SUM(sql`customer_invoices.id`)} END) AS paid FROM customer_invoices WHERE distributor_id = ${actor.id}`);
   const invoicedPaise = Number(t?.invoiced ?? 0);
   const paidPaise = Number(t?.paid ?? 0);
   return {

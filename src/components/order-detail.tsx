@@ -7,7 +7,7 @@ import { CustomerTransportBlock } from "./customer-transport-block";
 import { PoStatusBadge } from "./po-status-badge";
 
 /** Customer order page: split, remainder, address and (while REQUESTED) cancel. Grows with the document chain in V13+. */
-export function OrderDetailView({ order }: { order: OrderDetail }) {
+export function OrderDetailView({ order, onlineAvailable = true }: { order: OrderDetail; onlineAvailable?: boolean }) {
   return (
     <div className="space-y-4">
       <section className="space-y-2 rounded-card border border-border bg-surface p-4">
@@ -53,7 +53,7 @@ export function OrderDetailView({ order }: { order: OrderDetail }) {
           </ul>
         </section>
       )}
-      <OrderInvoiceSection chain={order.chain} role="CUSTOMER" />
+      <OrderInvoiceSection chain={order.chain} role="CUSTOMER" onlineAvailable={onlineAvailable} />
       {order.status === "REQUESTED" && <CancelOrderButton orderId={order.id} />}
     </div>
   );

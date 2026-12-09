@@ -7,7 +7,7 @@ import { PayButton } from "./pay-button";
 import { SendPaymentRequestButton } from "./send-payment-request-button";
 
 /** Document-chain tail of an order: customer invoice, then payment (and, for the distributor only, the provider invoices behind it). */
-export function OrderInvoiceSection({ chain, role }: { chain: OrderChain; role: "CUSTOMER" | "DISTRIBUTOR" }) {
+export function OrderInvoiceSection({ chain, role, onlineAvailable = true }: { chain: OrderChain; role: "CUSTOMER" | "DISTRIBUTOR"; onlineAvailable?: boolean }) {
   const { invoice, payment, providerInvoices } = chain;
   if (!invoice) return null;
   return (
@@ -33,7 +33,9 @@ export function OrderInvoiceSection({ chain, role }: { chain: OrderChain; role: 
         </p>
       )}
       {role === "DISTRIBUTOR" && invoice.status === "ISSUED" && <SendPaymentRequestButton invoiceId={invoice.id} />}
-      {role === "CUSTOMER" && invoice.status === "PAYMENT_REQUESTED" && <PayButton invoiceId={invoice.id} amountPaise={invoice.amountPaise} />}
+      {invoice.manualPaidPaise > 0 && invoice.status !== "PAID" && <p className="text-sm tabular-nums text-muted">Paid so far {formatPaise(invoice.manualPaidPaise)}</p>}
+      {role === "CUSTOMER" && invoice.status === "PAYMENT_REQUESTED" && onlineAvailable && invoice.manualPaidPaise === 0 && <PayButton invoiceId={invoice.id} amountPaise={invoice.amountPaise} />}
+      {role === "CUSTOMER" && invoice.status === "PAYMENT_REQUESTED" && <Link href="/customer/payments" className="text-sm text-primary underline">Record a payment</Link>}
     </section>
   );
 }

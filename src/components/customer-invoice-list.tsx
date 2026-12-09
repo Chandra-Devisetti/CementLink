@@ -7,7 +7,7 @@ import { PayButton } from "./pay-button";
 import { SendPaymentRequestButton } from "./send-payment-request-button";
 
 /** Invoice cards. The distributor can send a payment request; the customer can pay once it was requested (full amount only). */
-export function CustomerInvoiceList({ rows, total, role, empty }: { rows: CustomerInvoiceView[]; total: number; role: "CUSTOMER" | "DISTRIBUTOR"; empty: string }) {
+export function CustomerInvoiceList({ rows, total, role, empty, onlineAvailable = true }: { rows: CustomerInvoiceView[]; total: number; role: "CUSTOMER" | "DISTRIBUTOR"; empty: string; onlineAvailable?: boolean }) {
   if (rows.length === 0) return <p className="rounded-card border border-border bg-surface p-4 text-sm">{empty}</p>;
   const orderHref = (id: string) => `/${role.toLowerCase()}/orders/${id}`;
   return (
@@ -24,7 +24,9 @@ export function CustomerInvoiceList({ rows, total, role, empty }: { rows: Custom
             {i.needsRefund && <p role="alert" className="rounded-input border border-danger p-2 text-danger" data-testid="needs-refund">Needs refund review: a payment was captured that could not be applied to this invoice. Refund it in the Razorpay dashboard.</p>}
             <Link href={orderHref(i.orderId)} className="text-primary underline">View order</Link>
             {role === "DISTRIBUTOR" && i.status === "ISSUED" && <SendPaymentRequestButton invoiceId={i.id} />}
-            {role === "CUSTOMER" && i.status === "PAYMENT_REQUESTED" && <PayButton invoiceId={i.id} amountPaise={i.amountPaise} />}
+            {i.manualPaidPaise > 0 && i.status !== "PAID" && <p className="tabular-nums text-muted">Paid so far {formatPaise(i.manualPaidPaise)}</p>}
+            {role === "CUSTOMER" && i.status === "PAYMENT_REQUESTED" && onlineAvailable && i.manualPaidPaise === 0 && <PayButton invoiceId={i.id} amountPaise={i.amountPaise} />}
+            {role === "CUSTOMER" && i.status === "PAYMENT_REQUESTED" && <Link href="/customer/payments" className="text-primary underline">Record a payment</Link>}
           </li>
         ))}
       </ul>

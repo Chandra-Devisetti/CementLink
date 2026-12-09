@@ -395,6 +395,32 @@ export const payments = sqliteTable(
   ],
 );
 
+/** V22h: manual (offline) customer payments on a customer invoice. Immutable: no update or delete anywhere. Mirrors provider_payments. */
+export const customerPayments = sqliteTable(
+  "customer_payments",
+  {
+    id: text("id").primaryKey(),
+    customerInvoiceId: text("customer_invoice_id")
+      .notNull()
+      .references(() => customerInvoices.id),
+    customerId: userRef("customer_id"),
+    distributorId: userRef("distributor_id"),
+    amountPaise: integer("amount_paise").notNull(),
+    paidOn: text("paid_on").notNull(),
+    mode: text("mode", { enum: PAYMENT_MODES }).notNull(),
+    reference: text("reference"),
+    createdBy: userRef("created_by"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("customer_payments_invoice_idx").on(t.customerInvoiceId),
+    index("customer_payments_customer_idx").on(t.customerId, t.createdAt),
+    index("customer_payments_distributor_idx").on(t.distributorId, t.createdAt),
+    check("customer_payments_amount_chk", sql`${t.amountPaise} > 0`),
+    check("customer_payments_mode_chk", sql`${t.mode} IN ('CASH','UPI','NEFT','RTGS','IMPS','CHEQUE','OTHER')`),
+  ],
+);
+
 export const webhookEvents = sqliteTable("webhook_events", {
   id: text("id").primaryKey(),
   providerEventId: text("provider_event_id").notNull().unique(),

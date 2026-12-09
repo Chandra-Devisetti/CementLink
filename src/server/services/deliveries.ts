@@ -3,13 +3,13 @@ import type { Db } from "../db/client";
 import { assertRole } from "../auth/assert-role";
 import type { PoStatus, TransportStatus, User } from "../db/schema";
 import { deliveryFlags, type DeliveryFlags } from "../domain/transport-status";
+import { DELIVERY_FLAGS, type DeliveryFlagFilter } from "@/lib/delivery-flags";
 import { liveItem } from "../db/fragments";
 import { partyLabel } from "./party-label";
 
 /** V22f: the distributor's Deliveries board. Own POs only (scoped in every query), explicit columns, no money. */
 
-export const DELIVERY_FLAGS = ["needs_transport", "at_risk", "in_transit"] as const;
-export type DeliveryFlagFilter = (typeof DELIVERY_FLAGS)[number];
+export { DELIVERY_FLAGS, type DeliveryFlagFilter };
 
 export interface DeliveryRow extends DeliveryFlags {
   poId: string;
