@@ -6,7 +6,7 @@ describe("role nav", () => {
     const hrefs = (r: keyof typeof ROLE_NAV) => ROLE_NAV[r].map((i) => i.href);
     expect(hrefs("CUSTOMER")).toEqual(["/customer/orders", "/customer/distributors", "/customer/invoices", "/customer/payments"]);
     expect(hrefs("DISTRIBUTOR")).toEqual([
-      "/distributor/orders", "/distributor/providers", "/distributor/customers", "/distributor/pos",
+      "/distributor/orders", "/distributor/providers", "/distributor/customers", "/distributor/pos", "/distributor/deliveries",
       "/distributor/invoices-in", "/distributor/invoices-out", "/distributor/payments",
     ]);
     expect(hrefs("PROVIDER")).toEqual(["/provider/orders", "/provider/distributors", "/provider/invoices", "/provider/payments"]);

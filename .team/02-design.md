@@ -190,6 +190,7 @@ Dispatch Dialog (replaces old): Dispatch date* (default today, min PO placed dat
 Read-only TransportCard under timeline once PO(s) exist:
 - Request ACCEPTED or dispatched: "Transport: Meena Transports | Vehicle TS09AB1234 | Driver Ravi 98765 43210 | Pickup 8 Nov | [Arranged]" (Dispatched order: badge Dispatched). Driver phone is tel: link.
 - None or REQUESTED: muted "Transport being arranged". REJECTED/CANCELLED details never shown (same muted text).
+- Decision: customers see the driver phone in the order transport block on purpose (V22.5); GET /api/pos/:id still hides it from customers.
 Multi-PO order: one card line group per PO, labelled by provider ("Anjani 10 t"). No actions, no edit.
 
 ### A11y and responsive (V22)

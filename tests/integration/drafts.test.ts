@@ -498,7 +498,7 @@ describe("visibility", () => {
     expect((await call("po", `/api/pos/${da.id}`, "GET", undefined, da.id)).status).toBe(404);
     await as(ramu);
     const od = await (await call("one", `/api/orders/${a}`, "GET", undefined, a)).json();
-    expect(od.data.pos).toEqual([{ poId: da.id, status: "PLACED", providerName: "Anjani Biz", qtyKg: 4000, dispatchDate: null, vehicleNo: null }]);
+    expect(od.data.pos).toEqual([{ poId: da.id, status: "PLACED", providerName: "Anjani Biz", qtyKg: 4000, dispatchDate: null, vehicleNo: null, transport: { state: "ARRANGING" } }]);
   });
 
   it("customers see no drafts in the order document chain; the distributor does", async () => {

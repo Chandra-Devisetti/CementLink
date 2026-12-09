@@ -3,6 +3,7 @@ import type { OrderDetail } from "@/server/services/orders";
 import { CancelOrderButton } from "./cancel-order-button";
 import { OrderInvoiceSection } from "./order-invoice-section";
 import { OrderStatusBadge } from "./order-status-badge";
+import { CustomerTransportBlock } from "./customer-transport-block";
 import { PoStatusBadge } from "./po-status-badge";
 
 /** Customer order page: split, remainder, address and (while REQUESTED) cancel. Grows with the document chain in V13+. */
@@ -40,10 +41,11 @@ export function OrderDetailView({ order }: { order: OrderDetail }) {
           <h2 className="text-xl font-semibold">Purchase orders</h2>
           <ul className="space-y-1">
             {order.pos.map((p) => (
-              <li key={p.poId} className="flex items-center justify-between gap-3">
+              <li key={p.poId} className="flex items-start justify-between gap-3">
                 <span>
                   {p.providerName} <span className="tabular-nums">{formatTonnes(p.qtyKg)}</span>
                   {p.dispatchDate && <span className="block text-sm text-muted">Dispatched {p.dispatchDate}{p.vehicleNo ? `, vehicle ${p.vehicleNo}` : ""}</span>}
+                  {p.transport && <CustomerTransportBlock transport={p.transport} />}
                 </span>
                 <PoStatusBadge status={p.status} />
               </li>

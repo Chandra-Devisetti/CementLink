@@ -10,6 +10,7 @@ import type { CreateOrderInput } from "@/lib/validation/orders";
 import { getOrderChain, type OrderChain } from "./customer-invoices";
 import { istDate } from "@/lib/dates";
 import { partyLabel } from "./party-label";
+import { customerTransportView, type CustomerTransportView } from "../domain/transport-status";
 
 export interface OrderSummary {
   id: string;
@@ -36,7 +37,9 @@ export interface OrderDetail extends OrderSummary {
   allocations: Array<{ providerId: string; providerName: string; qtyKg: number }>;
   customer: { id: string; name: string };
   /** The order's items per PO. Customers never see DRAFT POs and never see rates; provider is null on a draft without one. */
-  pos: Array<{ poId: string; status: PoStatus; providerName: string | null; qtyKg: number; dispatchDate: string | null; vehicleNo: string | null }>;
+  pos: Array<{ poId: string; status: PoStatus; providerName: string | null; qtyKg: number; dispatchDate: string | null; vehicleNo: string | null;
+    /** Customer only: ACCEPTED/dispatched request details, else "ARRANGING". Item-scoped: only POs holding this order's items. */
+    transport?: CustomerTransportView }>;
 }
 
 const CHOICE = sql`(o.qty_kg - COALESCE((SELECT SUM(a.qty_kg) FROM order_allocations a WHERE a.order_id = o.id), 0))`;
@@ -189,6 +192,7 @@ export async function getOrder(db: Db, actor: User, orderId: string): Promise<Or
         JOIN purchase_orders p ON p.id = i.po_id LEFT JOIN users u ON u.id = p.provider_id LEFT JOIN dispatches dp ON dp.po_id = p.id
         WHERE i.order_id = ${orderId} ${hide} ORDER BY p.created_at, p.id`,
   );
+  const accepted = actor.role === "CUSTOMER" ? await acceptedTransport(db, pos.map((x) => x.po_id)) : null;
   const summary = toSummary(r, actor);
   const chain = await getOrderChain(db, actor, orderId);
   return {
@@ -200,7 +204,23 @@ export async function getOrder(db: Db, actor: User, orderId: string): Promise<Or
     customer: { id: r.customer_id, name: summary.customerName },
     pos: pos.map((x) => ({
       poId: x.po_id, status: x.status, qtyKg: x.qty_kg, dispatchDate: x.dp_date, vehicleNo: x.dp_vehicle,
+      ...(accepted ? { transport: customerTransportView(accepted.get(x.po_id) ?? null, x.status) } : {}),
       providerName: x.provider_id ? partyLabel(x.business_name, "PROVIDER", x.provider_id) : null,
     })),
   };
+}
+
+/** Customer transport details by PO id: ACCEPTED requests only (REQUESTED/REJECTED/CANCELLED are filtered here, in SQL). Explicit columns. */
+async function acceptedTransport(db: Db, poIds: string[]) {
+  const out = new Map<string, { transporterName: string; vehicleNo: string; driverName: string; driverPhone: string; pickupDate: string }>();
+  if (poIds.length === 0) return out;
+  const rows = await db.all<{ po_id: string; transporter_id: string; t_business: string | null; vehicle_no: string; driver_name: string; driver_phone: string; pickup_date: string }>(
+    sql`SELECT r.po_id, r.transporter_id, t.business_name AS t_business, r.vehicle_no, r.driver_name, r.driver_phone, r.pickup_date
+        FROM transport_requests r JOIN users t ON t.id = r.transporter_id
+        WHERE r.status = 'ACCEPTED' AND r.po_id IN (${sql.join(poIds.map((i) => sql`${i}`), sql`, `)})`,
+  );
+  for (const r of rows) {
+    out.set(r.po_id, { transporterName: partyLabel(r.t_business, "TRANSPORTER", r.transporter_id), vehicleNo: r.vehicle_no, driverName: r.driver_name, driverPhone: r.driver_phone, pickupDate: r.pickup_date });
+  }
+  return out;
 }

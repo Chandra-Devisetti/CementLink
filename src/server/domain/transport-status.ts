@@ -49,3 +49,46 @@ export function transporterBucket(status: TransportStatus, poState: TransporterP
     }
   }
 }
+
+/** What a customer may see of the PO's transport (V22f). Only ACCEPTED/dispatched requests carry details. */
+export type CustomerTransportView =
+  | { state: "ARRANGING" }
+  | { state: "ARRANGED" | "DISPATCHED"; transporterName: string; vehicleNo: string; driverName: string; driverPhone: string; pickupDate: string };
+
+export interface CustomerTransportRow {
+  /** Only ever an ACCEPTED request (callers filter REJECTED/CANCELLED/REQUESTED in SQL). */
+  transporterName: string;
+  vehicleNo: string;
+  driverName: string;
+  driverPhone: string;
+  pickupDate: string;
+}
+
+/** Builds the customer block. No accepted request -> "ARRANGING" (never discloses rejected/cancelled/requested details). */
+export function customerTransportView(row: CustomerTransportRow | null, poStatus: string): CustomerTransportView {
+  if (!row) return { state: "ARRANGING" };
+  return {
+    state: isDispatchedPo(poStatus) ? "DISPATCHED" : "ARRANGED",
+    transporterName: row.transporterName, vehicleNo: row.vehicleNo, driverName: row.driverName, driverPhone: row.driverPhone, pickupDate: row.pickupDate,
+  };
+}
+
+export interface DeliveryFlags {
+  needsTransport: boolean;
+  atRisk: boolean;
+  inTransit: boolean;
+}
+
+/**
+ * Distributor Deliveries flags. Needs transport = PO ACCEPTED and no open (REQUESTED/ACCEPTED) request.
+ * At risk = needed-by before today (IST) and the goods have not left (PLACED or ACCEPTED). In transit = PO DISPATCHED.
+ */
+export function deliveryFlags(i: { poStatus: string; requestStatus: TransportStatus | null; neededBy: string | null; today: string }): DeliveryFlags {
+  const open = i.requestStatus === "REQUESTED" || i.requestStatus === "ACCEPTED";
+  const undispatched = i.poStatus === "PLACED" || i.poStatus === "ACCEPTED";
+  return {
+    needsTransport: i.poStatus === "ACCEPTED" && !open,
+    atRisk: undispatched && i.neededBy !== null && i.neededBy < i.today,
+    inTransit: i.poStatus === "DISPATCHED",
+  };
+}

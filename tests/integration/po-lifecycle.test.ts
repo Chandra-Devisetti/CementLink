@@ -356,7 +356,7 @@ describe("deliver (S5)", () => {
 });
 
 describe("visibility of the chain", () => {
-  it("customer sees dispatch date and vehicle on own items but no driver phone; distributor and provider see more; reject reason is for distributor/provider", async () => {
+  it("customer sees dispatch date, vehicle and (V22f transport block) driver on own items, but the PO view hides the driver phone; distributor and provider see more; reject reason is for distributor/provider", async () => {
     const { orderId, pos } = await placed(ramu, [[anjani, "2"], [ambuja, "3"]], "5");
     const [pa, pb] = [pos.get(anjani.id)!, pos.get(ambuja.id)!];
     await rejectPo(pb, "Plant shutdown", ambuja);
@@ -367,7 +367,8 @@ describe("visibility of the chain", () => {
     const o = (await (await call("one", `/api/orders/${orderId}`, "GET", undefined, orderId)).json()).data;
     const line = o.pos.find((p: { poId: string }) => p.poId === pa);
     expect(line).toMatchObject({ status: "DISPATCHED", dispatchDate: days(0), vehicleNo: "TS09AB1234" });
-    expect(JSON.stringify(o)).not.toContain("9876543210");
+    // V22f: the order's transport block deliberately carries the driver phone (ACCEPTED/dispatched request only); the PO view below still hides it.
+    expect(line.transport).toMatchObject({ state: "DISPATCHED", vehicleNo: "TS09AB1234", driverPhone: "9876543210" });
     expect(JSON.stringify(o)).not.toContain("Plant shutdown");
     const cpo = (await (await call("po", `/api/pos/${pa}`, "GET", undefined, pa)).json()).data;
     expect(cpo.dispatch).toEqual({ dispatchDate: days(0), vehicleNo: "TS09AB1234", driverPhone: null });
