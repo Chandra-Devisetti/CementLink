@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { eq, sql } from "drizzle-orm";
+import { dispatchBody } from "../fixtures/transport";
 
 const state = { headers: new Headers(), cookies: new Map<string, string>() };
 vi.mock("next/headers", () => ({
@@ -95,7 +96,11 @@ async function order(customer: U, qty: string, prov: U = anjani): Promise<string
 }
 const act = async (who: U, route: string, poId: string, body?: unknown) => {
   await as(who);
-  return call(route, `/api/pos/${poId}/${route}`, "POST", body, poId);
+  // V22e: dispatch needs an ACCEPTED transport request; a body without transportRequestId gets one arranged.
+  const b = route === "dispatch" && body && typeof body === "object" && !("transportRequestId" in body)
+    ? { ...(await dispatchBody(db, poId, String((body as { dispatchDate?: unknown }).dispatchDate ?? ""))), ...body }
+    : body;
+  return call(route, `/api/pos/${poId}/${route}`, "POST", b, poId);
 };
 const inv = (poId: string, body: Record<string, unknown>, who: U = anjani) => act(who, "invoice", poId, { invoiceDate: days(0), ratePerTonne: "5400", ...body });
 const sumKg = async (poId: string) => Number((await db.all<{ s: number | null }>(sql`SELECT SUM(qty_kg) AS s FROM provider_invoices WHERE po_id = ${poId}`))[0].s ?? 0);

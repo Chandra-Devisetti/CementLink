@@ -1,5 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
+import { arrangeAcceptedTransport, poIdFromUrl } from "./transport-flow";
+
 const DEMO = "DemoPass123!";
 
 async function login(browser: Browser, email: string, viewport = { width: 1280, height: 800 }): Promise<Page> {
@@ -43,6 +45,9 @@ test("V17: Giri records a part then the full payment -> Anjani sees receipts, in
   await anjani.getByRole("link", { name: /^10 t - Giri Traders Placed/ }).first().click();
   const poUrl = anjani.url();
   await anjani.getByRole("button", { name: "Accept" }).click();
+  await expect(anjani.getByRole("button", { name: "Mark dispatched" })).toBeDisabled();
+  await arrangeAcceptedTransport(giri, await login(browser, "meena@example.com"), poIdFromUrl(anjani.url()));
+  await anjani.reload();
   await anjani.getByRole("button", { name: "Mark dispatched" }).click();
   const no = `E17-${Date.now()}`;
   await anjani.getByLabel("Invoice no.").fill(no);

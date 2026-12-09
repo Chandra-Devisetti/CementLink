@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { sendJson } from "@/lib/client-api";
+import type { ProviderTransportView } from "@/server/services/transport-views";
+import { TransportStatusBadge } from "./transport-status-badge";
 import { Button, Field } from "./ui";
 
 const OUTLINE = "border border-border bg-transparent text-text";
@@ -61,27 +63,49 @@ export function AcceptRejectPanel({ poId }: { poId: string }) {
   );
 }
 
-/** ACCEPTED: dispatch form. The date is limited to the order date through today (IST); the server re-checks. */
-export function DispatchForm({ poId, today, placedOn }: { poId: string; today: string; placedOn: string }) {
+const WAITING: Record<string, string> = {
+  NONE: "Waiting for the distributor to arrange transport.",
+  REQUESTED: "Waiting for the transporter to accept the transport request.",
+  REJECTED: "The transporter rejected the request. Waiting for the distributor to arrange new transport.",
+  CANCELLED: "The distributor cancelled the request. Waiting for new transport.",
+};
+
+/** ACCEPTED: the Transport card, and the dispatch form once the transporter has accepted. The date is limited to the order date through today (IST); the server re-checks. */
+export function DispatchForm({ poId, today, placedOn, transport }: { poId: string; today: string; placedOn: string; transport: ProviderTransportView | null }) {
   const { busy, error, run } = useAction(poId);
-  const [dispatchDate, setDate] = useState(today);
-  const [vehicleNo, setVehicle] = useState("");
-  const [driverPhone, setPhone] = useState("");
+  const d = transport?.details ?? null;
+  const defaultDate = d && d.pickupDate < today ? d.pickupDate : today;
+  const [dispatchDate, setDate] = useState(defaultDate < placedOn ? placedOn : defaultDate);
+  const ready = transport !== null && d !== null;
   return (
-    <form
-      aria-label="Dispatch purchase order"
-      className="space-y-3 rounded-card border border-border bg-surface p-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void run("dispatch", { dispatchDate, vehicleNo, driverPhone });
-      }}
-    >
-      <h2 className="text-xl font-semibold">Dispatch</h2>
-      <Field id="dispatch-date" type="date" label="Dispatch date" value={dispatchDate} min={placedOn} max={today} required onChange={(e) => setDate(e.target.value)} />
-      <Field id="dispatch-vehicle" label="Vehicle number (optional)" value={vehicleNo} maxLength={16} autoCapitalize="characters" onChange={(e) => setVehicle(e.target.value)} />
-      <Field id="dispatch-phone" label="Driver phone (optional)" inputMode="numeric" value={driverPhone} maxLength={10} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))} />
-      <Button type="submit" disabled={busy || dispatchDate === ""}>Mark dispatched</Button>
-      <ErrorLine error={error} />
-    </form>
+    <section aria-label="Transport" className="space-y-3 rounded-card border border-border bg-surface p-4">
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="text-xl font-semibold">Transport</h2>
+        {transport && <TransportStatusBadge status={transport.status} />}
+      </div>
+      {transport && (
+        <p className="text-sm">{transport.transporterName}{transport.transporterCity ? `, ${transport.transporterCity}` : ""}</p>
+      )}
+      {!ready && <p role="status" className="rounded-input border border-border p-3 text-sm">{WAITING[transport?.status ?? "NONE"]}</p>}
+      {d && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+          <dt className="text-muted">Vehicle</dt><dd>{d.vehicleNo}</dd>
+          <dt className="text-muted">Driver</dt><dd>{d.driverName}, {d.driverPhone}</dd>
+          <dt className="text-muted">Pickup</dt><dd>{d.pickupDate}</dd>
+        </dl>
+      )}
+      <form
+        aria-label="Dispatch purchase order"
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (transport) void run("dispatch", { dispatchDate, transportRequestId: transport.id });
+        }}
+      >
+        <Field id="dispatch-date" type="date" label="Dispatch date" value={dispatchDate} min={placedOn} max={today} required disabled={!ready} onChange={(e) => setDate(e.target.value)} />
+        <Button type="submit" disabled={busy || !ready || dispatchDate === ""}>Mark dispatched</Button>
+        <ErrorLine error={error} />
+      </form>
+    </section>
   );
 }

@@ -1,6 +1,8 @@
 import { createHmac } from "node:crypto";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
+import { arrangeAcceptedTransport, poIdFromUrl } from "./transport-flow";
+
 const DEMO = "DemoPass123!";
 // Same value as src/server/payments/signature.ts FAKE_WEBHOOK_SECRET (the fake gateway secret, E2E=1 only).
 const WEBHOOK_SECRET = "fake_webhook_secret_e2e_only";
@@ -52,6 +54,9 @@ test("V18: invoice -> payment request -> fake gateway -> failure + retry -> sign
   await anjani.goto("/provider/orders");
   await anjani.getByRole("link", { name: /^4 t - Giri Traders Placed/ }).first().click();
   await anjani.getByRole("button", { name: "Accept" }).click();
+  await expect(anjani.getByRole("button", { name: "Mark dispatched" })).toBeDisabled();
+  await arrangeAcceptedTransport(giri, await login(browser, "meena@example.com"), poIdFromUrl(anjani.url()));
+  await anjani.reload();
   await anjani.getByRole("button", { name: "Mark dispatched" }).click();
   await expect(anjani.getByRole("heading", { name: "New invoice" })).toBeVisible();
 

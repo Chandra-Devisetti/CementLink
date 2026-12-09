@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { eq, sql } from "drizzle-orm";
+import { dispatchBody } from "../fixtures/transport";
 
 const state = { headers: new Headers(), cookies: new Map<string, string>() };
 vi.mock("next/headers", () => ({
@@ -125,7 +126,11 @@ const setProvider = async (poId: string, provider: U) => {
 const orderStatus = async (id: string) => (await db.all<{ status: string }>(sql`SELECT status FROM orders WHERE id = ${id}`))[0].status;
 const act = async (who: U, route: string, poId: string, body?: unknown) => {
   await as(who);
-  return call(route, `/api/pos/${poId}/${route}`, "POST", body, poId);
+  // V22e: dispatch needs an ACCEPTED transport request; a body without transportRequestId gets one arranged.
+  const b = route === "dispatch" && body && typeof body === "object" && !("transportRequestId" in body)
+    ? { ...(await dispatchBody(db, poId, String((body as { dispatchDate?: unknown }).dispatchDate ?? ""))), ...body }
+    : body;
+  return call(route, `/api/pos/${poId}/${route}`, "POST", b, poId);
 };
 const accept = (poId: string, who: U = anjani) => act(who, "accept", poId);
 const rejectPo = (poId: string, reason = "Out of stock", who: U = anjani) => act(who, "rejectPo", poId, { reason });
@@ -205,8 +210,8 @@ describe("QA V15 probes", () => {
     const now = Date.UTC(2030, 5, 10, 18, 45); // IST 2030-06-11 00:15
     await db.run(sql`UPDATE purchase_orders SET placed_at = ${Date.UTC(2030, 5, 10, 1)} WHERE id = ${po}`);
     const parse = (await import("@/lib/validation/po-lifecycle")).dispatchSchema;
-    await expect(dispatchPo(db, u as never, po, parse.parse({ dispatchDate: "2030-06-12" }), now)).rejects.toMatchObject({ httpStatus: 422 });
-    const r = await dispatchPo(db, u as never, po, parse.parse({ dispatchDate: "2030-06-11" }), now);
+    await expect(dispatchPo(db, u as never, po, parse.parse(await dispatchBody(db, po, "2030-06-12")), now)).rejects.toMatchObject({ httpStatus: 422 });
+    const r = await dispatchPo(db, u as never, po, parse.parse(await dispatchBody(db, po, "2030-06-11")), now);
     expect(r.id).toBeTruthy();
   });
   it("deliver before dispatch / on partially dispatched / under review is 409", async () => {
@@ -251,10 +256,12 @@ describe("QA V15 probes", () => {
     expect((await rejectPo(po, "x".repeat(2000))).status).toBe(400);
     expect((await act(anjani, "rejectPo", po, { reason: "ok", extra: 1 })).status).toBe(400);
     await accept(po);
-    expect((await dispatch(po, { dispatchDate: days(0), driverPhone: "123" })).status).toBe(400);
-    expect((await dispatch(po, { dispatchDate: days(0), foo: 1 })).status).toBe(400);
-    expect((await dispatch(po, { dispatchDate: days(0), vehicleNo: "A".repeat(500) })).status).toBe(400);
-    expect((await dispatch(po, { dispatchDate: days(0), vehicleNo: "", driverPhone: "" })).status).toBe(201);
+    expect((await dispatch(po, { dispatchDate: days(0), driverPhone: "123" })).status).toBe(422);
+    expect((await dispatch(po, { dispatchDate: days(0), foo: 1 })).status).toBe(422);
+    expect((await dispatch(po, { dispatchDate: days(0), vehicleNo: "A".repeat(500) })).status).toBe(422);
+    expect((await dispatch(po, { dispatchDate: days(0), vehicleNo: "", driverPhone: "" })).status).toBe(422);
+    expect((await dispatch(po, { dispatchDate: days(0), transportRequestId: "not-a-uuid" })).status).toBe(400);
+    expect((await dispatch(po, { dispatchDate: days(0) })).status).toBe(201);
   });
   it("csrf: provider actions without matching Origin are rejected", async () => {
     const { pos } = await placed(ramu, [[anjani, "1"]], "1");

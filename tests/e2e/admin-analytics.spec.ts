@@ -1,6 +1,8 @@
 import { createHmac } from "node:crypto";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
+import { arrangeAcceptedTransport, poIdFromUrl } from "./transport-flow";
+
 const DEMO = "DemoPass123!";
 const WEBHOOK_SECRET = "fake_webhook_secret_e2e_only"; // src/server/payments/signature.ts FAKE_WEBHOOK_SECRET (E2E=1 only)
 
@@ -61,8 +63,8 @@ test("V19: admin analytics numbers match a seeded end-to-end flow", async ({ bro
   await anjani.goto("/provider/orders");
   await anjani.getByRole("link", { name: /^3\.125 t - Giri Traders Placed/ }).first().click();
   await anjani.getByRole("button", { name: "Accept" }).click();
-  await anjani.getByLabel("Vehicle number (optional)").fill(vehicle);
-  await anjani.getByLabel("Driver phone (optional)").fill("9876543211");
+  await arrangeAcceptedTransport(giri, await login(browser, "meena@example.com"), poIdFromUrl(anjani.url()), vehicle);
+  await anjani.reload();
   await anjani.getByRole("button", { name: "Mark dispatched" }).click();
   await expect(anjani.getByRole("heading", { name: "New invoice" })).toBeVisible();
 
@@ -109,7 +111,7 @@ test("V19: admin analytics numbers match a seeded end-to-end flow", async ({ bro
   // Transport: the dispatch appears with vehicle, driver and parties.
   await admin.goto("/admin/transport");
   const d = admin.getByTestId("dispatch-row").filter({ hasText: vehicle });
-  await expect(d).toContainText("9876543211");
+  await expect(d).toContainText("9876543210");
   await expect(d).toContainText("Anjani Cement to Giri Traders");
   await expect(d).toContainText("3.125 t");
 

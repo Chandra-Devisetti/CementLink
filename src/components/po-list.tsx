@@ -5,7 +5,7 @@ import type { PoView } from "@/server/services/pos";
 import { PoStatusBadge } from "./po-status-badge";
 
 /** Placed/all POs as cards. The provider variant links to its read-only detail page. */
-export function PoList({ pos, total, role, from }: { pos: PoView[]; total: number; role: "DISTRIBUTOR" | "PROVIDER"; from?: "placed" | "all" }) {
+export function PoList({ pos, total, role, from, transportReady }: { pos: PoView[]; total: number; role: "DISTRIBUTOR" | "PROVIDER"; from?: "placed" | "all"; transportReady?: ReadonlySet<string> }) {
   if (pos.length === 0) {
     return <p className="rounded-card border border-border bg-surface p-4">{role === "PROVIDER" ? "No purchase orders yet." : "No purchase orders here yet."}</p>;
   }
@@ -28,6 +28,9 @@ export function PoList({ pos, total, role, from }: { pos: PoView[]; total: numbe
                 {city ? `, delivery ${city}` : ""}
                 {p.totalPaise !== null ? `, ${formatPaise(p.totalPaise)}` : ""}
               </p>
+              {role === "PROVIDER" && transportReady && p.status === "ACCEPTED" && (
+                <p className="text-sm font-semibold">{transportReady.has(p.id) ? "Transport ready" : "Transport not arranged"}</p>
+              )}
             </>
           );
           return (

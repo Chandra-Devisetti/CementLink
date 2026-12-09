@@ -7,6 +7,7 @@ import { getDb } from "@/server/db/client";
 import { AppError } from "@/server/errors";
 import { getPo } from "@/server/services/pos";
 import { getPoInvoicing } from "@/server/services/provider-invoices";
+import { transportForProvider } from "@/server/services/transport-views";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +19,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     const db = getDb();
     const po = await getPo(db, user, id.data);
     const invoicing = await getPoInvoicing(db, user, id.data);
+    const transport = await transportForProvider(db, user, id.data);
     return (
       <RoleShell role="PROVIDER" title="Purchase order" back={{ href: "/provider/orders", label: "Purchase orders" }} userName={user.name}>
-        <ProviderPoView po={po} invoicing={invoicing} />
+        <ProviderPoView po={po} invoicing={invoicing} transport={transport} />
       </RoleShell>
     );
   } catch (e) {

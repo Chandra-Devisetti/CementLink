@@ -1,5 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
+import { arrangeAcceptedTransport, poIdFromUrl } from "./transport-flow";
+
 const DEMO = "DemoPass123!";
 
 async function login(browser: Browser, email: string, viewport = { width: 1280, height: 800 }): Promise<Page> {
@@ -75,11 +77,28 @@ test("V15: Ambuja rejects -> Giri re-picks Anjani -> accept -> dispatch -> Giri 
   await anjani.goto("/provider/orders");
   await anjani.getByRole("link", { name: /^8 t - Giri Traders Placed/ }).first().click();
   await anjani.getByRole("button", { name: "Accept" }).click();
-  await expect(anjani.getByRole("heading", { name: "Dispatch" })).toBeVisible();
-  await anjani.getByLabel("Vehicle number (optional)").fill("ts09 ab 4321");
-  await anjani.getByLabel("Driver phone (optional)").fill("9876501234");
+  await expect(anjani.getByRole("heading", { name: "Transport" })).toBeVisible();
+  const poPath = new URL(anjani.url()).pathname;
+  await anjani.goto("/provider/orders");
+  await expect(anjani.getByRole("link", { name: /^8 t - Giri Traders Accepted.*Transport not arranged/ }).first()).toBeVisible();
+  await anjani.goto(poPath);
+  await expect(anjani.getByText("Waiting for the distributor to arrange transport.")).toBeVisible();
+  await expect(anjani.getByRole("button", { name: "Mark dispatched" })).toBeDisabled();
+  const meena = await login(browser, "meena@example.com");
+  await arrangeAcceptedTransport(giri, meena, poIdFromUrl(anjani.url()), "TS09AB4321");
+  await anjani.goto("/provider/orders");
+  await expect(anjani.getByRole("link", { name: /^8 t - Giri Traders Accepted.*Transport ready/ }).first()).toBeVisible();
+  await anjani.goto(poPath);
+  await expect(anjani.getByText("TS09AB4321")).toBeVisible(); // locked vehicle and driver, prefilled from the request
+  await expect(anjani.getByLabel("Vehicle number (optional)")).toHaveCount(0);
   await anjani.getByRole("button", { name: "Mark dispatched" }).click();
+  await expect(anjani.getByText("Dispatched on")).toBeVisible();
   await expect(anjani.getByText("Vehicle TS09AB4321")).toBeVisible();
+
+  // Meena sees the job as Dispatched.
+  await meena.goto("/transporter/requests");
+  await meena.getByRole("button", { name: "Past" }).click();
+  await expect(meena.getByRole("listitem").filter({ hasText: `PO #${poIdFromUrl(anjani.url()).slice(-4)}` })).toContainText("Dispatched");
 
   // Giri marks delivered.
   await giri.goto(`/distributor/orders/${orderId}`);

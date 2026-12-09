@@ -143,3 +143,35 @@ export async function getForTransporter(db: Db, actor: User, id: string): Promis
   if (!view) throw new AppError("NOT_FOUND", "Transport request not found", 404);
   return view;
 }
+
+/** V22e: what the PO's provider may see of the newest transport request. Status always; contact details only once ACCEPTED. */
+export interface ProviderTransportView {
+  id: string;
+  status: TransportStatus;
+  transporterName: string;
+  transporterCity: string | null;
+  details: { vehicleNo: string; driverName: string; driverPhone: string; pickupDate: string } | null;
+}
+
+export async function transportForProvider(db: Db, actor: User, poId: string): Promise<ProviderTransportView | null> {
+  assertRole(actor, "PROVIDER");
+  const [r] = await db.all<Raw>(sql`${SELECT} JOIN purchase_orders p ON p.id = r.po_id
+    WHERE r.po_id = ${poId} AND p.provider_id = ${actor.id} AND p.status <> 'DRAFT' ORDER BY r.created_at DESC, r.id DESC LIMIT 1`);
+  if (!r) return null;
+  const accepted = r.status === "ACCEPTED";
+  return {
+    id: r.id, status: r.status, transporterName: partyLabel(r.t_business, "TRANSPORTER", r.transporter_id), transporterCity: r.t_city,
+    details: accepted ? { vehicleNo: r.vehicle_no, driverName: r.driver_name, driverPhone: r.driver_phone, pickupDate: r.pickup_date } : null,
+  };
+}
+
+const list = (ids: readonly string[]) => sql`(${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`;
+
+/** The provider's PO ids (from `poIds`) that have an ACCEPTED transport request, for the list badge. Foreign ids never match. */
+export async function transportReadyPoIds(db: Db, actor: User, poIds: readonly string[]): Promise<Set<string>> {
+  assertRole(actor, "PROVIDER");
+  if (poIds.length === 0) return new Set();
+  const rows = await db.all<{ po_id: string }>(sql`SELECT DISTINCT r.po_id FROM transport_requests r JOIN purchase_orders p ON p.id = r.po_id
+    WHERE p.provider_id = ${actor.id} AND r.status = 'ACCEPTED' AND r.po_id IN ${list(poIds)}`);
+  return new Set(rows.map((r) => r.po_id));
+}

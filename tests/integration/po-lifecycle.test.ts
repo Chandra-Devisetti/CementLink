@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { eq, sql } from "drizzle-orm";
+import { dispatchBody } from "../fixtures/transport";
 
 const state = { headers: new Headers(), cookies: new Map<string, string>() };
 vi.mock("next/headers", () => ({
@@ -125,7 +126,11 @@ const setProvider = async (poId: string, provider: U) => {
 const orderStatus = async (id: string) => (await db.all<{ status: string }>(sql`SELECT status FROM orders WHERE id = ${id}`))[0].status;
 const act = async (who: U, route: string, poId: string, body?: unknown) => {
   await as(who);
-  return call(route, `/api/pos/${poId}/${route}`, "POST", body, poId);
+  // V22e: dispatch needs an ACCEPTED transport request; a body without transportRequestId gets one arranged.
+  const b = route === "dispatch" && body && typeof body === "object" && !("transportRequestId" in body)
+    ? { ...(await dispatchBody(db, poId, String((body as { dispatchDate?: unknown }).dispatchDate ?? ""))), ...body }
+    : body;
+  return call(route, `/api/pos/${poId}/${route}`, "POST", b, poId);
 };
 const accept = (poId: string, who: U = anjani) => act(who, "accept", poId);
 const rejectPo = (poId: string, reason = "Out of stock", who: U = anjani) => act(who, "rejectPo", poId, { reason });
@@ -269,10 +274,10 @@ describe("provider dispatch (S5)", () => {
     expect((await dispatch(po, { dispatchDate: days(1) })).status).toBe(422);
     expect((await dispatch(po, { dispatchDate: days(-2) })).status).toBe(422);
     expect((await dispatch(po, { dispatchDate: "2026-13-40" })).status).toBe(400);
-    expect((await dispatch(po, { dispatchDate: days(0), vehicleNo: "x" })).status).toBe(400);
+    expect((await dispatch(po, { dispatchDate: days(0), vehicleNo: "x" })).status).toBe(422); // V22e: old fields refused
     expect((await dispatch(po, { dispatchDate: days(0) }, ambuja)).status).toBe(404);
     expect((await dispatch(po, { dispatchDate: days(0) }, giri)).status).toBe(403);
-    const r = await dispatch(po, { dispatchDate: days(0), vehicleNo: "ts 09-ab 1234", driverPhone: "9876543210" });
+    const r = await dispatch(po, { dispatchDate: days(0) });
     expect(r.status).toBe(201);
     const [d] = await db.all<{ date: string; v: string; ph: string; prov: string; dist: string }>(sql`SELECT dispatch_date AS date, vehicle_no AS v, driver_phone AS ph, provider_id AS prov, distributor_id AS dist FROM dispatches WHERE po_id = ${po}`);
     expect(d).toEqual({ date: days(0), v: "TS09AB1234", ph: "9876543210", prov: anjani.id, dist: giri.id });
@@ -309,7 +314,8 @@ describe("provider dispatch (S5)", () => {
     const po = pos.get(anjani.id)!;
     await accept(po);
     await as(anjani);
-    const rs = await Promise.all([1, 2, 3].map(() => call("dispatch", `/api/pos/${po}/dispatch`, "POST", { dispatchDate: days(0) }, po)));
+    const body = await dispatchBody(db, po, days(0));
+    const rs = await Promise.all([1, 2, 3].map(() => call("dispatch", `/api/pos/${po}/dispatch`, "POST", body, po)));
     expect(rs.map((r) => r.status).sort()).toEqual([201, 409, 409]);
     const [n] = await db.all<{ n: number }>(sql`SELECT count(*) AS n FROM dispatches WHERE po_id = ${po}`);
     expect(n.n).toBe(1);
@@ -355,21 +361,21 @@ describe("visibility of the chain", () => {
     const [pa, pb] = [pos.get(anjani.id)!, pos.get(ambuja.id)!];
     await rejectPo(pb, "Plant shutdown", ambuja);
     await accept(pa);
-    await dispatch(pa, { dispatchDate: days(0), vehicleNo: "MH12AB1234", driverPhone: "9123456780" });
+    await dispatch(pa, { dispatchDate: days(0) });
 
     await as(ramu);
     const o = (await (await call("one", `/api/orders/${orderId}`, "GET", undefined, orderId)).json()).data;
     const line = o.pos.find((p: { poId: string }) => p.poId === pa);
-    expect(line).toMatchObject({ status: "DISPATCHED", dispatchDate: days(0), vehicleNo: "MH12AB1234" });
-    expect(JSON.stringify(o)).not.toContain("9123456780");
+    expect(line).toMatchObject({ status: "DISPATCHED", dispatchDate: days(0), vehicleNo: "TS09AB1234" });
+    expect(JSON.stringify(o)).not.toContain("9876543210");
     expect(JSON.stringify(o)).not.toContain("Plant shutdown");
     const cpo = (await (await call("po", `/api/pos/${pa}`, "GET", undefined, pa)).json()).data;
-    expect(cpo.dispatch).toEqual({ dispatchDate: days(0), vehicleNo: "MH12AB1234", driverPhone: null });
+    expect(cpo.dispatch).toEqual({ dispatchDate: days(0), vehicleNo: "TS09AB1234", driverPhone: null });
     expect(cpo.rejectReason).toBeNull();
 
     await as(giri);
     const g = (await (await call("po", `/api/pos/${pa}`, "GET", undefined, pa)).json()).data;
-    expect(g.dispatch).toEqual({ dispatchDate: days(0), vehicleNo: "MH12AB1234", driverPhone: "9123456780" });
+    expect(g.dispatch).toEqual({ dispatchDate: days(0), vehicleNo: "TS09AB1234", driverPhone: "9876543210" });
     const gr = (await (await call("po", `/api/pos/${pb}`, "GET", undefined, pb)).json()).data;
     expect(gr.status).toBe("REJECTED");
     expect(gr.rejectReason).toBe("Plant shutdown");
