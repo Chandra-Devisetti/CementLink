@@ -30,3 +30,22 @@ export type TransporterPoState = "Awaiting dispatch" | "Dispatched";
 export function transporterPoState(poStatus: string): TransporterPoState {
   return isDispatchedPo(poStatus) ? "Dispatched" : "Awaiting dispatch";
 }
+
+export type TransporterBucket = "requested" | "accepted" | "past";
+
+/** Dashboard chip for a request: open ones to decide, accepted awaiting dispatch, everything else (incl. dispatched) is past. */
+export function transporterBucket(status: TransportStatus, poState: TransporterPoState): TransporterBucket {
+  switch (status) {
+    case "REQUESTED":
+      return poState === "Dispatched" ? "past" : "requested";
+    case "ACCEPTED":
+      return poState === "Dispatched" ? "past" : "accepted";
+    case "REJECTED":
+    case "CANCELLED":
+      return "past";
+    default: {
+      const _never: never = status;
+      return _never;
+    }
+  }
+}

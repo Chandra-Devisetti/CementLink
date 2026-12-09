@@ -8,7 +8,7 @@ import { isUniqueViolation } from "../db/guard";
 import type { User } from "../db/schema";
 import { canAct, isDispatchedPo } from "../domain/transport-status";
 import { todayIst } from "@/lib/dates";
-import type { CancelTransportInput, CreateTransportInput, EditTransportInput } from "@/lib/validation/transport";
+import type { AcceptTransportInput, CancelTransportInput, CreateTransportInput, EditTransportInput, RejectTransportInput } from "@/lib/validation/transport";
 
 /** Distributor side of transport requests (ADR V22.2). Every write is one conditional statement; 0 rows -> diagnose with a read. */
 
@@ -95,4 +95,34 @@ export async function cancelTransportRequest(db: Db, actor: User, id: string, in
   const res = await db.run(sql`UPDATE transport_requests SET status = 'CANCELLED', cancelled_at = ${now}, version = version + 1, updated_at = ${now} WHERE ${GUARD(id, actor, input.version)}`);
   if (res.rowsAffected > 0) return { version: input.version + 1 };
   return diagnoseChange(db, actor, id, input.version, "cancel");
+}
+
+/** 0 rows updated for the transporter: not theirs -> 404; not REQUESTED -> 409 INVALID_STATE; version moved -> 409 STALE; else PO/account no longer eligible -> 409 INVALID_STATE. */
+async function diagnoseDecision(db: Db, actor: User, id: string, version: number, action: "accept" | "reject"): Promise<never> {
+  const [r] = await db.all<OwnRequest>(sql`SELECT status, version FROM transport_requests WHERE id = ${id} AND transporter_id = ${actor.id}`);
+  if (!r) throw new AppError("NOT_FOUND", "Transport request not found", 404);
+  if (!canAct(r.status, action)) throw new AppError("INVALID_STATE", `This transport request is ${r.status.toLowerCase()}; only a requested one can be ${action === "accept" ? "accepted" : "rejected"}`, 409);
+  if (r.version !== version) throw new AppError("STALE", "This request changed, refresh and try again", 409);
+  throw new AppError("INVALID_STATE", "This request can no longer be decided, refresh and try again", 409);
+}
+
+const DECIDE = (id: string, actor: User, version: number): SQL =>
+  sql`id = ${id} AND transporter_id = ${actor.id} AND status = 'REQUESTED' AND version = ${version} AND ${activeUser(actor.id)}
+    AND EXISTS (SELECT 1 FROM users du WHERE du.id = transport_requests.distributor_id AND du.status = 'ACTIVE')
+    AND EXISTS (SELECT 1 FROM purchase_orders p WHERE p.id = transport_requests.po_id AND p.status = 'ACCEPTED')`;
+
+/** REQUESTED -> ACCEPTED by the assigned transporter, only if the PO is still ACCEPTED and the version is the one they saw. */
+export async function acceptTransportRequest(db: Db, actor: User, id: string, input: AcceptTransportInput, now = Date.now()): Promise<{ version: number }> {
+  assertRole(actor, "TRANSPORTER");
+  const res = await db.run(sql`UPDATE transport_requests SET status = 'ACCEPTED', decided_at = ${now}, version = version + 1, updated_at = ${now} WHERE ${DECIDE(id, actor, input.version)}`);
+  if (res.rowsAffected > 0) return { version: input.version + 1 };
+  return diagnoseDecision(db, actor, id, input.version, "accept");
+}
+
+/** REQUESTED -> REJECTED with a reason. Frees the PO for a new request. */
+export async function rejectTransportRequest(db: Db, actor: User, id: string, input: RejectTransportInput, now = Date.now()): Promise<{ version: number }> {
+  assertRole(actor, "TRANSPORTER");
+  const res = await db.run(sql`UPDATE transport_requests SET status = 'REJECTED', reject_reason = ${input.reason}, decided_at = ${now}, version = version + 1, updated_at = ${now} WHERE ${DECIDE(id, actor, input.version)}`);
+  if (res.rowsAffected > 0) return { version: input.version + 1 };
+  return diagnoseDecision(db, actor, id, input.version, "reject");
 }

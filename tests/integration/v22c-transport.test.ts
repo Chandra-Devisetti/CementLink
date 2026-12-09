@@ -247,7 +247,7 @@ describe("edit and cancel", () => {
 describe("views", () => {
   it("list is scoped to own requests, filterable by status; transporter and others are denied", async () => {
     const p = await po(giri.id, anjani.id);
-    const { id } = await arrangeTransport(db, { poId: p, transporterId: meena.id });
+    const { id } = await arrangeTransport(db, { poId: p, transporterId: meena.id, accept: false });
     await as(giri);
     const all = await (await call("list", "GET")).json();
     expect(all.data.some((r: { id: string }) => r.id === id)).toBe(true);
@@ -255,17 +255,16 @@ describe("views", () => {
     expect((await (await call("list", "GET")).json()).meta.total).toBeGreaterThan(0);
     await as(other);
     expect((await (await call("list", "GET")).json()).data.some((r: { id: string }) => r.id === id)).toBe(false);
-    await as(meena);
+    await as(ramu); // V22d: the transporter now has its own projection; customers stay denied
     expect((await call("list", "GET")).status).toBe(403);
-    await as(ramu);
     expect((await call("get", "GET", undefined, id)).status).toBe(403);
   });
   it("transportForPos returns the newest request", async () => {
     const { transportForPos } = await import("@/server/services/transport-views");
     const p = await po(giri.id, anjani.id);
-    const first = await arrangeTransport(db, { poId: p, transporterId: meena.id, now: Date.now() - 5000 });
+    const first = await arrangeTransport(db, { poId: p, transporterId: meena.id, now: Date.now() - 5000, accept: false });
     await db.run(sql`UPDATE transport_requests SET status = 'CANCELLED' WHERE id = ${first.id}`);
-    const second = await arrangeTransport(db, { poId: p, transporterId: meena.id });
+    const second = await arrangeTransport(db, { poId: p, transporterId: meena.id, accept: false });
     const [row] = await db.select().from(schema.users).where(eq(schema.users.id, giri.id));
     expect((await transportForPos(db, row, p))?.id).toBe(second.id);
     const [o] = await db.select().from(schema.users).where(eq(schema.users.id, other.id));

@@ -5,12 +5,13 @@ import { readJson } from "@/server/auth/http";
 import { withAuth } from "@/server/auth/with-auth";
 import { getDb } from "@/server/db/client";
 import { editTransportRequest } from "@/server/services/transport-requests";
-import { getForDistributor } from "@/server/services/transport-views";
+import { getForDistributor, getForTransporter } from "@/server/services/transport-views";
 
 export const runtime = "nodejs";
 
-export const GET = withAuth<{ id: string }>(["DISTRIBUTOR"], async ({ actor, params }) => {
-  const data = await getForDistributor(getDb(), actor, transportIdSchema.parse(params.id));
+export const GET = withAuth<{ id: string }>(["DISTRIBUTOR", "TRANSPORTER"], async ({ actor, params }) => {
+  const get = actor.role === "TRANSPORTER" ? getForTransporter : getForDistributor;
+  const data = await get(getDb(), actor, transportIdSchema.parse(params.id));
   return NextResponse.json({ success: true, data });
 });
 

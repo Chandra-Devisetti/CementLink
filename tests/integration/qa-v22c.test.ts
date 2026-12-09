@@ -79,7 +79,7 @@ beforeEach(() => {
 describe("QA V22c edge cases", () => {
   it("re-request after REJECTED with another transporter; REJECTED row kept; third open blocked", async () => {
     const p = await po(giri.id, anjani.id);
-    const first = await arrangeTransport(db, { poId: p, transporterId: meena.id });
+    const first = await arrangeTransport(db, { poId: p, transporterId: meena.id, accept: false });
     await db.run(sql`UPDATE transport_requests SET status = 'REJECTED', reject_reason = 'No truck', decided_at = ${Date.now()} WHERE id = ${first.id}`);
     const meena2 = await mk("TRANSPORTER", "Meena2");
     await as(giri);
@@ -92,7 +92,7 @@ describe("QA V22c edge cases", () => {
   });
   it("edit after CANCELLED -> INVALID_STATE; ACCEPTED + stale version -> INVALID_STATE (state wins)", async () => {
     const p = await po(giri.id, anjani.id);
-    const a = await arrangeTransport(db, { poId: p, transporterId: meena.id });
+    const a = await arrangeTransport(db, { poId: p, transporterId: meena.id, accept: false });
     await as(giri);
     expect((await call("cancel", "POST", { version: 0 }, a.id)).status).toBe(200);
     expect((await (await call("edit", "PATCH", { version: 1, driverName: "Zed" }, a.id)).json()).code).toBe("INVALID_STATE");
@@ -231,7 +231,7 @@ describe("QA V22c edge cases", () => {
   });
   it("edit vehicle only succeeds when stored pickup is now in the past; sending pickup unchanged-past is 422", async () => {
     const p = await po(giri.id, anjani.id);
-    const r = await arrangeTransport(db, { poId: p, transporterId: meena.id });
+    const r = await arrangeTransport(db, { poId: p, transporterId: meena.id, accept: false });
     await db.run(sql`UPDATE transport_requests SET pickup_date = ${days(-3)} WHERE id = ${r.id}`);
     await as(giri);
     const ok = await call("edit", "PATCH", { version: 0, vehicleNo: "ka 01 zz 9999" }, r.id);

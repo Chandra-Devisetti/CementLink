@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { rejectOrderSchema } from "./drafts";
 import { driverPhoneRequired, isRealDate, vehicleNoRequired } from "./fields";
 
 const driverName = z.string().trim().min(2, "Enter the driver name").max(80);
@@ -39,3 +40,9 @@ export const cancelTransportSchema = z.object({ version }).strict();
 export type CancelTransportInput = z.infer<typeof cancelTransportSchema>;
 
 export const transportIdSchema = z.string().uuid("Invalid id");
+
+/** Transporter decisions: accept exactly the version they saw; reject needs the same bounded reason as an order reject. */
+export const acceptTransportSchema = z.object({ version }).strict();
+export type AcceptTransportInput = z.infer<typeof acceptTransportSchema>;
+export const rejectTransportSchema = z.object({ version, reason: rejectOrderSchema.shape.reason }).strict();
+export type RejectTransportInput = z.infer<typeof rejectTransportSchema>;
